@@ -88,7 +88,7 @@ Two honest limits, both stated in the docs and noted in `CLAUDE.md`: command rul
 
 **Node pin:** one source of truth, `devEngines.runtime` in the root `package.json`, as the range `>=24.21.0 <25`: any Node 24 from the version this was built on, never Node 25. npm checks it before `install`, `ci` and `run` and stops on a mismatch; CI reads the same field through `node-version-file: package.json`. No `.nvmrc` to drift.
 
-**TypeScript version:** `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`. TypeScript 7 (what the lab uses) is outside that, so M0 pins `typescript` to `~6.0`. Open point for you: Dependabot will offer the TypeScript 7 major and `npm ci` will fail on it. I can add a second `ignore` for it next to `@types/node`, or leave the red PR as the signal. Default: leave it out, since you asked for one ignore.
+**TypeScript version:** `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`. TypeScript 7 (what the lab uses) is outside that, so M0 pins `typescript` to `~6.0`. Open point for you: Dependabot will offer the TypeScript 7 major and `npm ci` will fail on it. I can add a second `ignore` for it next to `@types/node`, or leave the red PR as the signal. Default: leave it out, since you asked for one ignore. **Settled in PR 4:** majors and minors are ignored, see the drift notes.
 
 Both git hooks get the executable bit in the index (`git update-index --chmod=+x`) so they also run on Linux and macOS.
 
@@ -174,7 +174,7 @@ Format and lint after each edit hook, the test-file lock hook, the applied-migra
 
 **Not verified, said plainly:**
 - The docs pages were read through a summarising fetch, so wording in PRs will say "per the docs" with the link, not quote.
-- The workflow syntax fetch did not return the `timeout-minutes` section. The key is in use in the lab's workflow; I will confirm it on the docs page before PR 4.
+- The workflow syntax fetch did not return the `timeout-minutes` section. The key is in use in the lab's workflow; I will confirm it on the docs page before PR 4. **Settled in PR 4:** confirmed, see the drift notes.
 - `--pre-commit` and `--staged` come from gitleaks' own `.pre-commit-hooks.yaml`, not its README. I will confirm with `gitleaks git --help` once it is installed.
 - Whether a subagent's `tools` list accepts `PowerShell` by that name: the hooks docs use it as a tool name, the subagent page does not list tool names. Checked in PR 2 by running the verifier once.
 - Per the lab's earlier finding, `update-types` in a Dependabot `ignore` affects version updates only, so a security update could still open an `@types/node` major PR.
@@ -214,4 +214,4 @@ Recorded here as the build goes, per `docs/plans/README.md`.
 - **PR 4:** the registration test also fails if `disableAllHooks` is on in `.claude/settings.json`, since that setting turns the hook off with the registration still in place. It also has two tests of its own reader: the frontmatter reader refuses lines it does not know, and the registration check fails on a missing or changed entry.
 - **PR 4:** mutation sweep, 43 changes, 43 caught. 17 on the `settings.json` registration, 17 on the `verifier.md` frontmatter, 4 with a file missing (each hook file, `settings.json`, `verifier.md`), 5 on the new allowed command in `verifier-commands.mjs` (removed, and loosened to a prefix, suffix, name and folder match). Files were restored from backup copies and compared byte for byte.
 - **PR 4:** the `secrets` job keeps the gitleaks version and hash in two `env` values at the top of the job, so a version bump is two lines in one place.
-- **PR 4:** threat model rows. B1 is Built. B2, B4 and B10 now say their tests run in CI; B4 and B10 name the registration test. B10 stays Partial (PowerShell not exercised live). B5 is Partial, as agreed.
+- **PR 4:** threat model rows. B1 is Built for the pre-commit hook and Partial for the CI `secrets` job, which has no test of its own; the PR 3 note said B1 would be Built once the job landed, but that would hold it to a looser rule than B5. Found by the verifier run. B2, B4 and B10 now say their tests run in CI; B4 and B10 name the registration test. B10 stays Partial (PowerShell not exercised live). B5 is Partial, as agreed.
