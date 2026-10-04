@@ -1,0 +1,29 @@
+#!/bin/sh
+# Refuses a push that would change main on the remote. Every change goes
+# through a branch and a pull request.
+#
+# Runs only in a clone where this folder is the hooks path:
+#   git config core.hooksPath .githooks
+#
+# git sends one line per ref on stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# https://git-scm.com/docs/githooks#_pre_push
+#
+# Exit 1 stops the push. Default deny: a line that can't be read stops it too.
+
+PREFIX='pre-push hook:'
+
+# The last line may come without a newline; the || keeps it in the loop.
+while read -r local_ref local_sha remote_ref remote_sha || [ -n "$local_ref" ]; do
+  # Fewer than four fields leaves the last one empty.
+  if [ -z "$remote_sha" ]; then
+    echo "$PREFIX blocked, could not read the ref line git sent." >&2
+    exit 1
+  fi
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "$PREFIX blocked, this push would change main on the remote. Push a branch and open a pull request." >&2
+    exit 1
+  fi
+done
+
+exit 0

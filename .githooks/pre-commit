@@ -1,0 +1,24 @@
+#!/bin/sh
+# Scans the staged changes for secrets with gitleaks before each commit.
+#
+# Runs only in a clone where this folder is the hooks path:
+#   git config core.hooksPath .githooks
+#
+# gitleaks is taken from PATH first, then from the one place winget puts it.
+# If neither exists the commit is refused: a missing scanner is not a pass.
+# https://github.com/gitleaks/gitleaks
+
+PREFIX='pre-commit hook:'
+WINGET_GITLEAKS="$LOCALAPPDATA/Microsoft/WinGet/Links/gitleaks.exe"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  GITLEAKS=gitleaks
+elif [ -n "$LOCALAPPDATA" ] && [ -x "$WINGET_GITLEAKS" ]; then
+  GITLEAKS="$WINGET_GITLEAKS"
+else
+  echo "$PREFIX blocked, gitleaks was not found, so the staged changes can't be scanned. Install it (Windows: winget install Gitleaks.Gitleaks) and open a new terminal." >&2
+  exit 1
+fi
+
+# gitleaks exits 1 when it finds a leak, and that refuses the commit.
+exec "$GITLEAKS" git --pre-commit --redact --staged --verbose
