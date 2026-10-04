@@ -97,7 +97,7 @@ Both git hooks get the executable bit in the index (`git update-index --chmod=+x
 
 | Job | Steps |
 |---|---|
-| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs` |
+| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs`, `node --test .claude/hooks/verifier-commands.test.mjs` |
 | `secrets` (5 min) | checkout with `fetch-depth: 0`, download gitleaks 8.30.1 `linux_x64`, check its SHA-256 against the release checksum file, run `gitleaks git --redact --no-banner` |
 
 Pins, checked today with `gh api` against each action's own repo:
@@ -172,3 +172,5 @@ Recorded here as the build goes, per `docs/plans/README.md`.
 - **PR 2:** the hook's block message now says what to do per kind (env file: ask for a safe view; lock file: use the package manager; `.git`: use git commands).
 - **PR 2:** threat model rows. B4 is Built. B3 is Partial, not Built: no test fails if a Read deny rule is removed. B2 is Partial until the pre-push hook lands in PR 3.
 - **PR 2:** the open point on `PowerShell` in a subagent's `tools` list is settled by the docs: the sub-agents page lists it as a tool name. The verifier run itself needs a new session, because Claude Code only watches an `agents` folder that existed when the session started.
+- **PR 2, after review:** the plan called the verifier read-only because it has no `Edit` or `Write` tool. The review found that it still inherits the project's allow rules (`git add`, `commit`, `switch`), so read-only was only an instruction. Added `.claude/hooks/verifier-commands.mjs`, a default-deny `PreToolUse` hook on `Bash|PowerShell` set in the frontmatter of `verifier.md`, with `verifier-commands.test.mjs`, a mutation sweep and threat model row B10. It allows `node --test .claude/hooks/protect-paths.test.mjs`, `npm test`, `npm run typecheck`, `npm run lint`, `npm run test*`, `git status`, `git diff` and `git log`. Beyond the review's list, it also refuses git arguments that write a file (`--output`), run a program (`--ext-diff`, `--textconv`), read outside the repo (`--no-index`, absolute, drive, `~` and `..` paths) or name an env or key file, because `git diff` with a path outside the repo reads plain files. PR 4's `check` job runs the new test file too.
+- **PR 2, after review:** added `Read` and `Edit` deny rules for `*.pem`, `*.key`, `*.pfx` and `*.p12`, to match `.gitignore`. Added allow rules for the two hook test commands.

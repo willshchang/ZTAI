@@ -12,12 +12,13 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 
 From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
+- `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: arrive with the tooling skeleton (M0, PR 3)
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
 - If a test fails, fix the code, not the test.
-- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only.
+- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only. A hook limits its shell to the test commands and `git status`, `diff` and `log`.
 
 ## Conventions
 - **Default deny.** Input that can't be read or checked is refused.
@@ -31,7 +32,7 @@ From the repo root:
 - Small PRs, one change each, on a branch off an up-to-date `main`. Will merges.
 
 ## Never
-- Read or edit `.env` or `.env.*`. Ask Will for a safe view instead (names only, values redacted).
+- Read or edit `.env`, `.env.*` or key files (`*.pem`, `*.key`, `*.pfx`, `*.p12`). Ask Will for a safe view instead (names only, values redacted).
 - Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
 - Commit secrets, keys, tokens or webhook URLs.
