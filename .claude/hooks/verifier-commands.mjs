@@ -24,7 +24,7 @@ const ALLOWED = [
 // One command, one line, split on spaces. Every word is made of these
 // characters only, so there is no quoting, chaining, piping, redirect,
 // substitution, variable or glob to reason about in either shell.
-const PLAIN_WORD = /^[A-Za-z0-9_.\/:=^~-]+$/;
+const PLAIN_WORD = /^[A-Za-z0-9_./:=^~-]+$/;
 
 const SECRET_NAME = /^\.env(\..*)?$|\.(pem|key|pfx|p12)$/;
 
@@ -46,7 +46,7 @@ function gitArgProblem(arg) {
   if (/^[a-z]:\//.test(lower)) return 'it is a drive path';
   if (lower.startsWith('~')) return 'it starts with ~';
   // A value after = or : is a path too (--output=x, HEAD:path).
-  const parts = lower.split(/[\/:=]/);
+  const parts = lower.split(/[/:=]/);
   if (parts.includes('..')) return 'it has a ".." segment';
   if (parts.some((part) => SECRET_NAME.test(part))) return 'it names an env or key file';
   return null;

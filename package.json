@@ -1,0 +1,32 @@
+{
+  "name": "ztai",
+  "version": "0.0.0",
+  "private": true,
+  "description": "ZTAI, a Zero Trust engine, and ReQ, the first app built on it.",
+  "type": "module",
+  "workspaces": [
+    "engine",
+    "apps/*"
+  ],
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24.21.0 <25",
+      "onFail": "error"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "test:hooks": "node --test .claude/hooks/protect-paths.test.mjs .claude/hooks/verifier-commands.test.mjs .githooks/git-hooks.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.1",
+    "eslint": "^10.12.0",
+    "globals": "^17.13.0",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.71.0"
+  }
+}

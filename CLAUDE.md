@@ -13,7 +13,8 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
-- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: arrive with the tooling skeleton (M0, PR 3)
+- `npm run test:hooks`: the two hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push, pre-commit)
+- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -37,7 +38,7 @@ From the repo root:
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
 - Commit secrets, keys, tokens or webhook URLs.
 
-The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` (PR 3) are the real guard. The path hook covers Edit and Write only.
+The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` are the real guard, and they only run in a clone where Will has set `core.hooksPath` to `.githooks`. The path hook covers Edit and Write only.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

@@ -1,0 +1,19 @@
+{
+  // Type checking only. Node runs the .ts files directly (type stripping),
+  // so nothing is emitted: https://nodejs.org/api/typescript.html
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    // The three below keep the code inside what type stripping can run.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": ["engine/**/*.ts", "apps/**/*.ts"],
+  "exclude": ["**/node_modules"]
+}

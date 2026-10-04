@@ -1,0 +1,10 @@
+{
+  "name": "@ztai/engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ZTAI engine: policy, record, executor. Built from M1.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
