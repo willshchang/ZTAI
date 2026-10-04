@@ -97,12 +97,14 @@ Both git hooks get the executable bit in the index (`git update-index --chmod=+x
 
 | Job | Steps |
 |---|---|
-| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs` |
+| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs`, `node --test .claude/hooks/verifier-commands.test.mjs`, `node --test .claude/hooks/hook-registration.test.mjs` |
 | `secrets` (5 min) | checkout with `fetch-depth: 0`, download gitleaks 8.30.1 `linux_x64`, check its SHA-256 against the release checksum file, run `gitleaks git --redact --no-banner` |
 
 Pins, checked today with `gh api` against each action's own repo:
 - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)
 - `actions/setup-node@820762786026740c76f36085b0efc47a31fe5020` (v7.0.0)
+
+**`.claude/hooks/hook-registration.test.mjs`** (new in PR 4): a `node:test` file that reads the two places the hooks are wired and fails if either registration is missing. It checks that `.claude/settings.json` has a `PreToolUse` entry with matcher `Edit|Write` that runs `protect-paths.mjs`, and that the frontmatter of `.claude/agents/verifier.md` has a `PreToolUse` entry with matcher `Bash|PowerShell` that runs `verifier-commands.mjs`. A file it can't read or parse is a failure, not a skip. Reason: the hook tests spawn the hooks directly, so they stay green if a registration is deleted and the hook never runs.
 
 **gitleaks in CI is the release binary, not `gitleaks-action`.** The action is under a proprietary licence since v2 and needs `GITHUB_TOKEN`; the binary is MIT, needs no token, and is pinned by version and checksum. Cost: Dependabot can't bump it, so the version is raised by hand (noted in a comment).
 
@@ -126,7 +128,7 @@ No API keys or `.env` are needed in M0.
 - **PR 1:** render the Mermaid-free docs in preview; every link resolves; `gitleaks dir docs/` clean.
 - **PR 2:** `node --test .claude/hooks/protect-paths.test.mjs` all green, output pasted. A mutation sweep on the hook: break each rule in turn (env, each lock file, `.git/`, odd segments, fail-closed) and confirm a test fails, restoring from backup copies, not `git checkout`. Live check: ask Claude to edit `.env` and `package-lock.json` and confirm both are blocked.
 - **PR 3:** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` all pass, output pasted. Pre-push: pipe a `refs/heads/main` line into `.githooks/pre-push` and get exit 1; a feature branch line gets exit 0. Pre-commit: stage a file with a fake key pattern and confirm the commit is refused, then remove it.
-- **PR 4:** the PR's own run is green on both jobs. Confirm the `secrets` job fails when the expected checksum is changed (tested on the branch, then reverted).
+- **PR 4:** the PR's own run is green on both jobs. Confirm the `secrets` job fails when the expected checksum is changed (tested on the branch, then reverted). Mutation sweep on the registration test: remove each hook registration in turn (the `settings.json` entry, the `verifier.md` frontmatter entry), change each matcher and each script path, and confirm the test fails each time, restoring from backup copies.
 - **Review:** not by this session. You run the review in a fresh session, or I use a read-only reviewer subagent if you say so (one agent, one light run per PR). I fix what it reports.
 
 ## Not in M0
@@ -166,3 +168,13 @@ Format and lint after each edit hook, the test-file lock hook, the applied-migra
 Recorded here as the build goes, per `docs/plans/README.md`.
 
 - **PR 1:** added `docs/adr/README.md` (format and index of the ADRs). Added threat model row E8 ("a model decides instead of the policy"), taken from proposal A4 principle 1; it is not a row in B8.
+- **PR 2:** deny rules. The plan's `git commit * --no-verify*` and `git push * --no-verify*` do not match the flag when it comes first (`git commit --no-verify`), because the space before the flag is part of the rule. Added `git commit --no-verify*`, `git push --no-verify*` and `git commit -n *` (the short flag). Added `git push *:main`, since `git push * main` does not match `git push origin HEAD:main`.
+- **PR 2:** the hook blocks any path with a `.git` segment, including a file named `.git` (the pointer file a worktree or submodule uses), not only a folder.
+- **PR 2:** `protectedInRepo()` is kept as a loop over an empty `IN_REPO` list, so the M1 migrations rule is one line to add.
+- **PR 2:** the hook's block message now says what to do per kind (env file: ask for a safe view; lock file: use the package manager; `.git`: use git commands).
+- **PR 2:** threat model rows. B4 is Built. B3 is Partial, not Built: no test fails if a Read deny rule is removed. B2 is Partial until the pre-push hook lands in PR 3.
+- **PR 2:** the open point on `PowerShell` in a subagent's `tools` list is settled by the docs: the sub-agents page lists it as a tool name. The verifier run itself needs a new session, because Claude Code only watches an `agents` folder that existed when the session started.
+- **PR 2, after review:** the plan called the verifier read-only because it has no `Edit` or `Write` tool. The review found that it still inherits the project's allow rules (`git add`, `commit`, `switch`), so read-only was only an instruction. Added `.claude/hooks/verifier-commands.mjs`, a default-deny `PreToolUse` hook on `Bash|PowerShell` set in the frontmatter of `verifier.md`, with `verifier-commands.test.mjs`, a mutation sweep and threat model row B10. It allows `node --test .claude/hooks/protect-paths.test.mjs`, `node --test .claude/hooks/verifier-commands.test.mjs` (added on Will's call after the fix, so the verifier can run the test for its own guard), `npm test`, `npm run typecheck`, `npm run lint`, `npm run test*`, `git status`, `git diff` and `git log`. Beyond the review's list, it also refuses git arguments that write a file (`--output`), run a program (`--ext-diff`, `--textconv`), read outside the repo (`--no-index`, absolute, drive, `~` and `..` paths) or name an env or key file, because `git diff` with a path outside the repo reads plain files. PR 4's `check` job runs the new test file too.
+- **PR 2, after review:** added `Read` and `Edit` deny rules for `*.pem`, `*.key`, `*.pfx` and `*.p12`, to match `.gitignore`. Added allow rules for the two hook test commands.
+- **PR 2:** `CLAUDE.md` "Things Claude gets wrong" has two entries beyond the three the plan seeds it with: restoring files with `git checkout --` during a mutation sweep wipes uncommitted work, and the space before a flag is part of a Bash rule. Both came out of building this PR.
+- **PR 2, after the verifier run (2026-10-04):** the verifier ran in a fresh session and found no failures. Its `verifier-commands` hook fired live on the Bash tool and blocked `git add .`; the PowerShell tool was not exercised live, so B10 stays Partial. The run also showed that no test fails if a hook registration is removed (the `PreToolUse` entry in `.claude/settings.json` for `protect-paths`, or the frontmatter entry in `verifier.md` for `verifier-commands`), since the hook tests spawn the hooks directly. Added to PR 4: `.claude/hooks/hook-registration.test.mjs`, run in the `check` job, with its own mutation sweep.

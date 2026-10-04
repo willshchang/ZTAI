@@ -1,0 +1,105 @@
+// PreToolUse hook for the verifier subagent's Bash and PowerShell tools.
+// Wired in the frontmatter of .claude/agents/verifier.md, so it runs only
+// while the verifier runs.
+//
+// Exit 2 blocks the tool call and sends stderr to Claude. Exit 0 lets it through.
+// Default deny: the command must be one of the forms below, written plainly.
+// Anything else is blocked, and so is input that cannot be read.
+//
+// The verifier inherits the project's allow rules (git add, commit, switch),
+// so without this hook "read-only" is only an instruction in its prompt.
+
+const PREFIX = 'verifier-commands hook:';
+
+const ALLOWED = [
+  'node --test .claude/hooks/protect-paths.test.mjs',
+  'node --test .claude/hooks/verifier-commands.test.mjs',
+  'npm test',
+  'npm run typecheck',
+  'npm run lint',
+  'npm run test* (one script name, no arguments)',
+  'git status, git diff, git log (with plain arguments)',
+];
+
+// One command, one line, split on spaces. Every word is made of these
+// characters only, so there is no quoting, chaining, piping, redirect,
+// substitution, variable or glob to reason about in either shell.
+const PLAIN_WORD = /^[A-Za-z0-9_.\/:=^~-]+$/;
+
+const SECRET_NAME = /^\.env(\..*)?$|\.(pem|key|pfx|p12)$/;
+
+function block(message) {
+  process.stderr.write(`${PREFIX} ${message}\n`);
+  process.exit(2);
+}
+
+// Returns the reason a git argument is refused, or null.
+function gitArgProblem(arg) {
+  const lower = arg.toLowerCase();
+  // git accepts any unique prefix of a long option, so these match prefixes.
+  if (lower.startsWith('--ou')) return 'it writes the output to a file (--output)';
+  if (lower.startsWith('--ext')) return 'it runs an external diff program (--ext-diff)';
+  if (lower.startsWith('--textc')) return 'it runs a text conversion program (--textconv)';
+  if (lower.startsWith('--no-ind')) return 'it reads files outside git (--no-index)';
+  // A path outside the repo turns git diff into a plain file reader.
+  if (lower.startsWith('/')) return 'it is an absolute path';
+  if (/^[a-z]:\//.test(lower)) return 'it is a drive path';
+  if (lower.startsWith('~')) return 'it starts with ~';
+  // A value after = or : is a path too (--output=x, HEAD:path).
+  const parts = lower.split(/[\/:=]/);
+  if (parts.includes('..')) return 'it has a ".." segment';
+  if (parts.some((part) => SECRET_NAME.test(part))) return 'it names an env or key file';
+  return null;
+}
+
+let raw = '';
+for await (const chunk of process.stdin) raw += chunk;
+
+let input;
+try {
+  input = JSON.parse(raw);
+} catch {
+  block('blocked, hook input is not valid JSON.');
+}
+
+const command = input?.tool_input?.command;
+if (typeof command !== 'string' || command.trim() === '') {
+  block('blocked, hook input has no tool_input.command.');
+}
+
+const allowedList = `The verifier may only run: ${ALLOWED.join('; ')}.`;
+
+if (/[\r\n]/.test(command)) {
+  block(`blocked, the command spans more than one line. ${allowedList}`);
+}
+
+const words = command.trim().split(/[ \t]+/);
+const strange = words.find((word) => !PLAIN_WORD.test(word));
+if (strange !== undefined) {
+  block(`blocked, "${strange}" has a character outside letters, digits and _ . / : = ^ ~ -, so the command cannot be checked. No quotes, pipes, redirects, chaining or variables. ${allowedList}`);
+}
+
+const [program, ...args] = words;
+const line = words.join(' ');
+
+if (program === 'node') {
+  if (line === 'node --test .claude/hooks/protect-paths.test.mjs') process.exit(0);
+  if (line === 'node --test .claude/hooks/verifier-commands.test.mjs') process.exit(0);
+}
+
+if (program === 'npm') {
+  if (line === 'npm test') process.exit(0);
+  if (line === 'npm run typecheck') process.exit(0);
+  if (line === 'npm run lint') process.exit(0);
+  if (args.length === 2 && args[0] === 'run' && /^test[a-z0-9:_-]*$/.test(args[1])) process.exit(0);
+}
+
+if (program === 'git' && ['status', 'diff', 'log'].includes(args[0])) {
+  for (const arg of args.slice(1)) {
+    const problem = gitArgProblem(arg);
+    if (problem) block(`blocked, git argument "${arg}" is refused: ${problem}. ${allowedList}`);
+  }
+  process.exit(0);
+}
+
+block(`blocked, "${line}" is not on the verifier's list. ${allowedList} Report the check as NOT RUN.`);
