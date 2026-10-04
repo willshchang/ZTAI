@@ -1,0 +1,53 @@
+# ZTAI
+
+ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verified identity, a policy decision and a record. ReQ is the first app built on it. Private repo, Mark 1, built milestone by milestone (M0 to M4).
+
+| Part | Folder | What it is |
+|---|---|---|
+| Engine | `engine/` | TypeScript on Node 24, run directly (type stripping). Policy, record, executor. From M1 |
+| App | `apps/req/` | ReQ, the Expo app. From M3 |
+| Docs | `docs/` | Proposal (`ReQ_Proposal.md`), `THREAT_MODEL.md`, ADRs in `adr/`, plans in `plans/` |
+
+## Commands
+
+From the repo root:
+- `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
+- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: arrive with the tooling skeleton (M0, PR 3)
+
+## Verifying your work
+- Run every command above that exists before saying a task is done, and paste the output.
+- If a test fails, fix the code, not the test.
+- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only.
+
+## Conventions
+- **Default deny.** Input that can't be read or checked is refused.
+- **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails.
+- **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
+- **Big decisions get an ADR** in `docs/adr/`.
+- **Commit messages:** `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`.
+
+## Workflow
+- Start non-trivial work in plan mode. The accepted plan is committed as `docs/plans/<date>-<name>.md` before the code. If the build drifts, update the plan in the same PR.
+- Small PRs, one change each, on a branch off an up-to-date `main`. Will merges.
+
+## Never
+- Read or edit `.env` or `.env.*`. Ask Will for a safe view instead (names only, values redacted).
+- Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
+- Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
+- Commit secrets, keys, tokens or webhook URLs.
+
+The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` (PR 3) are the real guard. The path hook covers Edit and Write only.
+
+## Review rules
+- Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.
+- Three passes, each finding tagged with its pass: **Bugs** (logic, edge cases, regressions), **Security** (secrets, injection, missing checks, least privilege), **Plan** (does the change match its plan in `docs/plans/`).
+- **Important** means it would break behaviour, leak data or breach a rule above. Style and naming are nits.
+- At most five nits; summarise the rest as a count.
+- Skip generated files and anything CI already checks.
+
+## Things Claude gets wrong
+- Restoring files with `git checkout --` during a mutation sweep wipes uncommitted work. Restore from the sweep's own backup copies.
+- `graph` is a reserved word in Mermaid; never use it as a node id. Render every diagram before the PR.
+- Writing `\u` escapes through a bash heredoc can turn them into real hidden Unicode characters. Write such content from code and check for control characters.
+- TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7 yet. Don't bump it, and don't copy TypeScript 7 settings from the lab repo.
+- A Bash rule such as `git commit * --no-verify*` does not match `git commit --no-verify`: the space before the flag is part of the rule. Check a new rule against the wildcard table in the permissions docs.

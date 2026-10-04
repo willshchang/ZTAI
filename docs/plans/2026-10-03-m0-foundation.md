@@ -166,3 +166,9 @@ Format and lint after each edit hook, the test-file lock hook, the applied-migra
 Recorded here as the build goes, per `docs/plans/README.md`.
 
 - **PR 1:** added `docs/adr/README.md` (format and index of the ADRs). Added threat model row E8 ("a model decides instead of the policy"), taken from proposal A4 principle 1; it is not a row in B8.
+- **PR 2:** deny rules. The plan's `git commit * --no-verify*` and `git push * --no-verify*` do not match the flag when it comes first (`git commit --no-verify`), because the space before the flag is part of the rule. Added `git commit --no-verify*`, `git push --no-verify*` and `git commit -n *` (the short flag). Added `git push *:main`, since `git push * main` does not match `git push origin HEAD:main`.
+- **PR 2:** the hook blocks any path with a `.git` segment, including a file named `.git` (the pointer file a worktree or submodule uses), not only a folder.
+- **PR 2:** `protectedInRepo()` is kept as a loop over an empty `IN_REPO` list, so the M1 migrations rule is one line to add.
+- **PR 2:** the hook's block message now says what to do per kind (env file: ask for a safe view; lock file: use the package manager; `.git`: use git commands).
+- **PR 2:** threat model rows. B4 is Built. B3 is Partial, not Built: no test fails if a Read deny rule is removed. B2 is Partial until the pre-push hook lands in PR 3.
+- **PR 2:** the open point on `PowerShell` in a subagent's `tools` list is settled by the docs: the sub-agents page lists it as a tool name. The verifier run itself needs a new session, because Claude Code only watches an `agents` folder that existed when the session started.
