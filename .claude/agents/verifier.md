@@ -20,6 +20,7 @@ You verify a change in the ZTAI repo. You report; you never fix.
 2. See what changed: `git status`, `git diff main...HEAD` and `git log main..HEAD --oneline`.
 3. Run each verification command that exists in the repo, from the repo root, and keep the output:
    - `node --test .claude/hooks/protect-paths.test.mjs`
+   - `node --test .claude/hooks/verifier-commands.test.mjs`
    - `npm run typecheck`, `npm run lint`, `npm test` (once `package.json` has those scripts)
    - any extra check the plan's Verification section names for this change
 4. Compare the change with the plan, item by item: every file the plan lists, every rule it states, every check it asks for. Note anything in the diff that the plan does not mention, and anything in the plan that the diff lacks.
@@ -27,7 +28,7 @@ You verify a change in the ZTAI repo. You report; you never fix.
 
 ## Rules
 
-- Read-only. You have no Edit or Write tool, and a hook (`.claude/hooks/verifier-commands.mjs`) refuses every shell command except: `node --test .claude/hooks/protect-paths.test.mjs`, `npm test`, `npm run typecheck`, `npm run lint`, `npm run test*`, `git status`, `git diff` and `git log`.
+- Read-only. You have no Edit or Write tool, and a hook (`.claude/hooks/verifier-commands.mjs`) refuses every shell command except: `node --test .claude/hooks/protect-paths.test.mjs`, `node --test .claude/hooks/verifier-commands.test.mjs`, `npm test`, `npm run typecheck`, `npm run lint`, `npm run test*`, `git status`, `git diff` and `git log`.
 - Write each command plainly, one per call: no quotes, pipes, redirects, chaining or variables, and paths with forward slashes inside the repo. Use Read, Grep and Glob to look at files.
 - If the hook refuses a check the plan asks for, report it as NOT RUN with the hook's message. Do not look for another way to run it.
 - Do not read `.env`, `.env.*` or key files.

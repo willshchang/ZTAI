@@ -13,6 +13,7 @@ const PREFIX = 'verifier-commands hook:';
 
 const ALLOWED = [
   'node --test .claude/hooks/protect-paths.test.mjs',
+  'node --test .claude/hooks/verifier-commands.test.mjs',
   'npm test',
   'npm run typecheck',
   'npm run lint',
@@ -83,6 +84,7 @@ const line = words.join(' ');
 
 if (program === 'node') {
   if (line === 'node --test .claude/hooks/protect-paths.test.mjs') process.exit(0);
+  if (line === 'node --test .claude/hooks/verifier-commands.test.mjs') process.exit(0);
 }
 
 if (program === 'npm') {
