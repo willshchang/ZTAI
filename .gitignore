@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# ============================================================
+# SECRETS: never committed
+# ============================================================
+# One `git add .` should never publish an env file, a key or
+# a token. Written without a folder so they match anywhere.
+# ============================================================
+.env
+.env.*
+.npmrc
+*.key
+*.crt
+*.pem
+*.pfx
+*.p12
+*.cer
+id_rsa*
+id_ed25519*
+
+# Claude Code: personal settings stay local
+.claude/settings.local.json
+
+# Build and test output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Expo (apps/req, from M3)
+.expo/
+web-build/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Private notes, kept locally
+_private/
