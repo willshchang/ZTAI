@@ -48,6 +48,7 @@
     "allow": [
       "Bash(node --test .claude/hooks/protect-paths.test.mjs)",
       "Bash(node --test .claude/hooks/verifier-commands.test.mjs)",
+      "Bash(node --test .claude/hooks/hook-registration.test.mjs)",
       "Bash(npm ci)",
       "Bash(npm run typecheck)",
       "Bash(npm run lint)",
@@ -64,6 +65,7 @@
       "Bash(gh pr checks *)",
       "PowerShell(node --test .claude/hooks/protect-paths.test.mjs)",
       "PowerShell(node --test .claude/hooks/verifier-commands.test.mjs)",
+      "PowerShell(node --test .claude/hooks/hook-registration.test.mjs)",
       "PowerShell(npm ci)",
       "PowerShell(npm run typecheck)",
       "PowerShell(npm run lint)",

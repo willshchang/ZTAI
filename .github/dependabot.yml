@@ -1,0 +1,31 @@
+# Weekly update PRs for the pinned GitHub Actions (SHA pins) and the npm
+# dependencies. The root manifest covers the workspaces. Nothing merges
+# without human review.
+#
+# The ignores below apply to version updates. A security update can still
+# open a PR for an ignored version.
+#
+# Official reference:
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # @types/node tracks the Node major we run (24, see devEngines in
+      # package.json). Majors are ignored; minor and patch still come.
+      # Raise this by hand when the Node major moves.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript is pinned to ~6.0 because typescript-eslint 8.71 supports
+      # TypeScript >=4.8.4 <6.1.0. Both 7.x and 6.1 are outside that range, so
+      # majors and minors are ignored; patch still comes. Lift this by hand
+      # once typescript-eslint supports the newer version.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

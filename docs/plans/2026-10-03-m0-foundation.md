@@ -88,7 +88,7 @@ Two honest limits, both stated in the docs and noted in `CLAUDE.md`: command rul
 
 **Node pin:** one source of truth, `devEngines.runtime` in the root `package.json`, as the range `>=24.21.0 <25`: any Node 24 from the version this was built on, never Node 25. npm checks it before `install`, `ci` and `run` and stops on a mismatch; CI reads the same field through `node-version-file: package.json`. No `.nvmrc` to drift.
 
-**TypeScript version:** `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`. TypeScript 7 (what the lab uses) is outside that, so M0 pins `typescript` to `~6.0`. Open point for you: Dependabot will offer the TypeScript 7 major and `npm ci` will fail on it. I can add a second `ignore` for it next to `@types/node`, or leave the red PR as the signal. Default: leave it out, since you asked for one ignore.
+**TypeScript version:** `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`. TypeScript 7 (what the lab uses) is outside that, so M0 pins `typescript` to `~6.0`. Open point for you: Dependabot will offer the TypeScript 7 major and `npm ci` will fail on it. I can add a second `ignore` for it next to `@types/node`, or leave the red PR as the signal. Default: leave it out, since you asked for one ignore. **Settled in PR 4:** majors and minors are ignored, see the drift notes.
 
 Both git hooks get the executable bit in the index (`git update-index --chmod=+x`) so they also run on Linux and macOS.
 
@@ -98,26 +98,33 @@ Both git hooks get the executable bit in the index (`git update-index --chmod=+x
 
 | Job | Steps |
 |---|---|
-| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs`, `node --test .claude/hooks/verifier-commands.test.mjs`, `node --test .claude/hooks/hook-registration.test.mjs` |
-| `secrets` (5 min) | checkout with `fetch-depth: 0`, download gitleaks 8.30.1 `linux_x64`, check its SHA-256 against the release checksum file, run `gitleaks git --redact --no-banner` |
+| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks` |
+| `secrets` (5 min) | checkout with `fetch-depth: 0` and `persist-credentials: false`, download gitleaks 8.30.1 `linux_x64`, check its SHA-256 against a hash written in the workflow, run `gitleaks git --redact --no-banner` |
 
-Pins, checked today with `gh api` against each action's own repo:
+`npm run test:hooks` is one step that runs all four hook test files: `protect-paths`, `verifier-commands`, `hook-registration` and `.githooks/git-hooks.test.mjs`. CI and the laptop run the same script, so the two can't drift apart.
+
+The gitleaks hash is written into the workflow, not downloaded at run time. A hash fetched from the same place as the binary proves nothing if that place is changed. The value comes from the release's own checksum file, read once when the version is set.
+
+Pins, checked on 2026-10-03 and again on 2026-10-04 with `gh api` against each action's own repo:
 - `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)
 - `actions/setup-node@820762786026740c76f36085b0efc47a31fe5020` (v7.0.0)
 
-**`.claude/hooks/hook-registration.test.mjs`** (new in PR 4): a `node:test` file that reads the two places the hooks are wired and fails if either registration is missing. It checks that `.claude/settings.json` has a `PreToolUse` entry with matcher `Edit|Write` that runs `protect-paths.mjs`, and that the frontmatter of `.claude/agents/verifier.md` has a `PreToolUse` entry with matcher `Bash|PowerShell` that runs `verifier-commands.mjs`. A file it can't read or parse is a failure, not a skip. Reason: the hook tests spawn the hooks directly, so they stay green if a registration is deleted and the hook never runs.
+**`.claude/hooks/hook-registration.test.mjs`** (new in PR 4): a `node:test` file that reads the two places the hooks are wired and fails if either registration is missing. It checks that `.claude/settings.json` has a `PreToolUse` entry with matcher `Edit|Write` that runs `protect-paths.mjs`, and that the frontmatter of `.claude/agents/verifier.md` has a `PreToolUse` entry with matcher `Bash|PowerShell` that runs `verifier-commands.mjs`. For each it checks the type (`command`), the command (`node`) and the exact script path, and that the script file exists. A file it can't read or parse is a failure, not a skip. Reason: the hook tests spawn the hooks directly, so they stay green if a registration is deleted and the hook never runs.
 
-**The verifier's allowed list** (Will's note, 2026-10-04): add `node --test .claude/hooks/hook-registration.test.mjs` to the verifier's allowed list as an exact command, the same way the two existing hook test commands are allowed. That takes four edits:
+The frontmatter is read by a small strict line reader in the test, with no YAML package. Frontmatter that is valid YAML but laid out differently fails the test. That is the safe direction: the test is then updated on purpose, with the layout change in the same PR.
+
+**The verifier's allowed list** (Will's note, 2026-10-04): add `node --test .claude/hooks/hook-registration.test.mjs` to the verifier's allowed list as an exact command, the same way the two existing hook test commands are allowed. That takes five edits:
 - `verifier-commands.mjs`: an exact-line check for the command, and an entry in the `ALLOWED` message list.
-- `verifier-commands.test.mjs`: the exact command passes; near misses (an extra argument, another file name) are blocked.
+- `verifier-commands.test.mjs`: the exact command passes; near misses (an extra argument, a `./` prefix, a second file, another file name) are blocked.
 - `.claude/settings.json`: matching `Bash` and `PowerShell` allow rules.
+- `.claude/agents/verifier.md`: the command is added to the list of checks it runs and to the list its Rules section names.
 - `CLAUDE.md` and the `test:hooks` script: the command is listed and run with the other hook tests.
-
-The `check` job also runs `node --test .githooks/git-hooks.test.mjs` (added in PR 3).
 
 **gitleaks in CI is the release binary, not `gitleaks-action`.** The action is under a proprietary licence since v2 and needs `GITHUB_TOKEN`; the binary is MIT, needs no token, and is pinned by version and checksum. Cost: Dependabot can't bump it, so the version is raised by hand (noted in a comment).
 
-**`.github/dependabot.yml`**: `github-actions` at `/` weekly; `npm` at `/` weekly (root covers workspaces) with the `@types/node` major ignore and the lab's comment, updated to Node 24.
+**`.github/dependabot.yml`**: `github-actions` at `/` weekly; `npm` at `/` weekly (root covers workspaces) with two ignores, each with a comment that says why and when to lift it:
+- `@types/node`: majors ignored, since it tracks the Node major we run (24). Minor and patch still come.
+- `typescript`: majors and minors ignored, patch still comes. `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`, so both 7.x and 6.1 are outside it. Lifted by hand when `typescript-eslint` widens its range.
 
 ## What you install or run by hand
 
@@ -137,7 +144,7 @@ No API keys or `.env` are needed in M0.
 - **PR 1:** render the Mermaid-free docs in preview; every link resolves; `gitleaks dir docs/` clean.
 - **PR 2:** `node --test .claude/hooks/protect-paths.test.mjs` all green, output pasted. A mutation sweep on the hook: break each rule in turn (env, each lock file, `.git/`, odd segments, fail-closed) and confirm a test fails, restoring from backup copies, not `git checkout`. Live check: ask Claude to edit `.env` and `package-lock.json` and confirm both are blocked.
 - **PR 3:** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks` all pass, output pasted. A mutation sweep on both git hooks: break each rule in turn and confirm a test in `git-hooks.test.mjs` fails, restoring from backup copies. Pre-push: pipe a `refs/heads/main` line into `.githooks/pre-push` and get exit 1; a feature branch line gets exit 0. Pre-commit: stage a file with a fake key pattern and confirm the commit is refused, then remove it.
-- **PR 4:** the PR's own run is green on both jobs. Confirm the `secrets` job fails when the expected checksum is changed (tested on the branch, then reverted). Mutation sweep on the registration test: remove each hook registration in turn (the `settings.json` entry, the `verifier.md` frontmatter entry), change each matcher and each script path, and confirm the test fails each time, restoring from backup copies.
+- **PR 4:** the PR's own run is green on both jobs. Confirm the `secrets` job fails when the expected checksum is changed (tested on the branch, then reverted). Mutation sweep on the registration test: remove each hook registration in turn (the `settings.json` entry, the `verifier.md` frontmatter entry), change each matcher and each script path, and confirm the test fails each time, restoring from backup copies. Mutation sweep on the new allowed command in `verifier-commands.mjs`: remove the line, and loosen it to a prefix match, and confirm a test fails each time.
 - **Review:** not by this session. You run the review in a fresh session, or I use a read-only reviewer subagent if you say so (one agent, one light run per PR). I fix what it reports.
 
 ## Not in M0
@@ -167,7 +174,7 @@ Format and lint after each edit hook, the test-file lock hook, the applied-migra
 
 **Not verified, said plainly:**
 - The docs pages were read through a summarising fetch, so wording in PRs will say "per the docs" with the link, not quote.
-- The workflow syntax fetch did not return the `timeout-minutes` section. The key is in use in the lab's workflow; I will confirm it on the docs page before PR 4.
+- The workflow syntax fetch did not return the `timeout-minutes` section. The key is in use in the lab's workflow; I will confirm it on the docs page before PR 4. **Settled in PR 4:** confirmed, see the drift notes.
 - `--pre-commit` and `--staged` come from gitleaks' own `.pre-commit-hooks.yaml`, not its README. I will confirm with `gitleaks git --help` once it is installed.
 - Whether a subagent's `tools` list accepts `PowerShell` by that name: the hooks docs use it as a tool name, the subagent page does not list tool names. Checked in PR 2 by running the verifier once.
 - Per the lab's earlier finding, `update-types` in a Dependabot `ignore` affects version updates only, so a security update could still open an `@types/node` major PR.
@@ -199,3 +206,13 @@ Recorded here as the build goes, per `docs/plans/README.md`.
 - **PR 3:** the open point on gitleaks flags is settled. `gitleaks git --help` (8.30.1) lists `--pre-commit` and `--staged`. Checked for real in a throwaway repo: a staged fake token is refused from `PATH` and from the winget path, a clean file passes, and a missing gitleaks is refused.
 - **PR 3:** `typescript-eslint` 8.71.0 still declares `typescript >=4.8.4 <6.1.0` (checked with `npm view`), so `typescript` stays at `~6.0`. Installed: `eslint` 10, `@eslint/js` 10, `@types/node` 24.
 - **PR 3:** threat model rows. B2 is Built for the pre-push hook, with the `core.hooksPath` step Manual. B1 stays Partial until the CI secrets job lands in PR 4.
+- **PR 4, agreed before the build (2026-10-04):** the `check` job runs the hook tests as one `npm run test:hooks` step, not as separate `node --test` lines. Will's call. The PR 4 section is updated to match.
+- **PR 4, agreed before the build:** the TypeScript open point from the PR 3 section is settled. Dependabot ignores `typescript` majors and minors, and patch updates still come. Will's call. The plan's default was no ignore, and the first proposal was majors only; minors are added because `typescript-eslint` stops at `<6.1.0` and the `~6.0` pin does not stop Dependabot from offering 6.1.
+- **PR 4, agreed before the build:** the verifier's allowed list takes five edits, not four. `.claude/agents/verifier.md` names its allowed commands in two places, and both need the new command.
+- **PR 4, agreed before the build:** threat model row B5 moves to Partial, not Built. No test fails if an action pin is swapped for a tag or `contents: read` is removed. A workflow test is a follow-up PR, after M0's four.
+- **PR 4:** the open points under "Not verified" are settled. `timeout-minutes` on a job is on the workflow syntax page (default 360), read from the docs source because the page is too long for the fetch. `node-version-file` reads `devEngines.runtime` from `package.json` and accepts a range: checked by Will against the setup-node advanced usage docs. Both action SHAs match their tags and are still the latest releases. The gitleaks 8.30.1 `linux_x64` hash is taken from the release's checksum file.
+- **PR 4:** the registration test also fails if `disableAllHooks` is on in `.claude/settings.json`, since that setting turns the hook off with the registration still in place. It also has two tests of its own reader: the frontmatter reader refuses lines it does not know, and the registration check fails on a missing or changed entry.
+- **PR 4:** mutation sweep, 43 changes, 43 caught. 17 on the `settings.json` registration, 17 on the `verifier.md` frontmatter, 4 with a file missing (each hook file, `settings.json`, `verifier.md`), 5 on the new allowed command in `verifier-commands.mjs` (removed, and loosened to a prefix, suffix, name and folder match). Files were restored from backup copies and compared byte for byte.
+- **PR 4:** the `secrets` job keeps the gitleaks version and hash in two `env` values at the top of the job, so a version bump is two lines in one place.
+- **PR 4:** threat model rows. B1 is Built for the pre-commit hook and Partial for the CI `secrets` job, which has no test of its own; the PR 3 note said B1 would be Built once the job landed, but that would hold it to a looser rule than B5. Found by the verifier run. B2, B4 and B10 now say their tests run in CI; B4 and B10 name the registration test. B10 stays Partial (PowerShell not exercised live). B5 is Partial, as agreed.
+- **PR 4, after the first runs (2026-10-04):** the first run was green on both jobs. On Linux it resolved `>=24.21.0 <25` to Node 24.21.0 and passed all 91 hook tests, the first time `git-hooks.test.mjs` ran outside Windows. The wrong-hash check is done: with one character of the gitleaks hash changed, the `secrets` job failed at the checksum step (`sha256sum: WARNING: 1 computed checksum did NOT match`) and gitleaks never ran. The change was reverted with a revert commit, so both commits stay in the branch history.
