@@ -1,0 +1,168 @@
+# Plan: M0 foundation (repo, Claude Code setup, tooling, CI)
+
+## Context
+
+The proposal (B1) makes M0 "repo, CI and threat model". B9 says the threat model and the plan come before code, and that the rules (no push to main, no secrets in git, pinned actions) are enforced by tools because the repo is private on the free GitHub plan. M0 builds that foundation only. No engine or app code.
+
+Today the repo holds `README.md` (one line) and an untracked `docs/ReQ_Proposal.md`. Nothing else exists. The source to adapt from is `WSHC-ZTAI-Lab` (hook, hook test, settings, threat model format, workflow style, Dependabot block).
+
+Found on this machine: Node v24.21.0 (the current 24 LTS), npm 11.19.0, git 2.53, `gh` and Docker present, **gitleaks not installed**, `core.hooksPath` not set, `core.autocrlf=true`.
+
+## PR split and order
+
+Four small PRs, merged in this order. Each has its own branch off an up-to-date `main`.
+
+| # | Branch | What | Why this position |
+|---|---|---|---|
+| **1 (first)** | `docs/m0-foundation` | Docs, plus `.gitignore` and `.gitattributes` | B9: the plan and threat model land before anything else. The two git files go here so no later file is committed with CRLF or by accident |
+| 2 | `chore/claude-code-setup` | `CLAUDE.md`, `.claude/` | Guard rails in place before Claude writes tooling |
+| 3 | `chore/tooling-skeleton` | Workspaces, skeleton, ESLint, git hooks, Node pin | CI needs these scripts to exist |
+| 4 | `ci/checks-and-dependabot` | Workflow and Dependabot | Runs everything PRs 2 and 3 added |
+
+PRs 1 to 3 have no CI yet. Each PR body carries the pasted output of its checks instead. PR 4 is the first with green checks.
+
+Change from your grouping: `.gitignore` and `.gitattributes` move from tooling (3) to PR 1. Say if you want them back in PR 3.
+
+## PR 1: docs
+
+| File | Content |
+|---|---|
+| `.gitattributes` | `* text=auto eol=lf`, plus `binary` for images. First commit on the branch |
+| `.gitignore` | `node_modules/`, `.env`, `.env.*`, key and cert files, `*.log`, `.npmrc`, Expo and build output, `.claude/settings.local.json`. No Terraform block |
+| `docs/ReQ_Proposal.md` | Committed as is, with one edit: B9 says `plan.md`; change those mentions to `docs/plans/<date>-<name>.md` and add a change log line. Needed so the proposal and the repo agree |
+| `docs/plans/2026-10-03-m0-foundation.md` | This plan |
+| `docs/plans/README.md` | Three lines: naming rule, one plan per milestone or feature, committed before the code |
+| `docs/THREAT_MODEL.md` | See below |
+| `docs/adr/0001-repo-layout.md` | One private repo, npm workspaces, `engine/` and `apps/req/` (B7) |
+| `docs/adr/0002-postgres.md` | Postgres, Docker locally, Azure-hosted later; append-only by database permission (B6, B7) |
+| `docs/adr/0003-policy-in-plain-typescript.md` | Plain TypeScript, one file per request type; OPA or Cedar reviewed when rules outgrow it (B5) |
+| `README.md` | Short: what ZTAI and ReQ are, links to the proposal, threat model, ADRs and plans |
+
+**ADR format:** Michael Nygard's: Title, Status, Context, Decision, Consequences. Not a vendor standard; the reference is the ADR community site.
+
+**Threat model:** same layout as the lab's file: header block, "How to read this", status key, "What we protect", threat tables with `# | Threat | OWASP | Where | Control | Status | Check it`, terms, official references. Three tables:
+- **Approvals and the app**: the Mark 1 rows from B8.
+- **Engine, record and executor**: the Mark 1 rows from B8.
+- **Build pipeline**: the B9 rules (secrets in git, push to main, supply chain, Claude reading secrets, self-review).
+
+The lab's status key has no word for "not built yet", so I add two: **Planned (M1, M2 or M3)** and **Later** (B8's Later and Mark 1.1 rows). Nothing is marked Built in PR 1. PRs 2 to 4 each flip their own build pipeline rows to Built with the check to run.
+
+## PR 2: Claude Code setup
+
+**`CLAUDE.md`** (under one page): what the repo is, commands, "verifying your work", conventions, workflow (plan in `docs/plans/`), never list, review rules (three passes, strict "Important", nit cap), things Claude gets wrong (seeded with the lab's Mermaid and `\u` heredoc entries, plus the TypeScript version note below).
+
+**`.claude/settings.json`**, same shape as the lab's. Every command rule is written twice, once as `Bash(...)` and once as `PowerShell(...)`.
+
+| List | Rules |
+|---|---|
+| deny | `Read` and `Edit` on `/**/.env` and `/**/.env.*`; `git push --force *`, `git push -f *`, `git push * main`, `gh pr merge *`, `git commit * --no-verify*`, `git push * --no-verify*`, `git config *core.hooksPath*` |
+| ask | `git push *`; `Edit` on `/package.json`, `/.githooks/**`, `/.github/**`, `/.claude/**` |
+| allow | `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test*`, `git status *`, `git diff *`, `git log *`, `git add *`, `git commit *`, `git switch *`, `gh pr create *`, `gh pr view *`, `gh pr checks *` |
+
+Hooks block: `PreToolUse`, matcher `Edit|Write`, exec form (`"command": "node"`, `"args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-paths.mjs"]`), timeout 10. No `PostToolUse` Terraform hook.
+
+Two honest limits, both stated in the docs and noted in `CLAUDE.md`: command rules match the text Claude writes and are not a security boundary (`git -C . push` slips past), so the git pre-push hook is the real guard. Lock files are protected from `Edit` and `Write` only; `npm install` still updates them, which is the intent.
+
+**`.claude/hooks/protect-paths.mjs`**, adapted from the lab. Kept as is: `normalise()`, `isAbsolute()`, `oddSegment()`, fail-closed input handling, exit 2 with the `protect-paths hook:` prefix. Changed:
+- `protectedName()`: `.env`, `.env.*`, and lock files (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`). Terraform names removed.
+- New segment check: any path with a `.git` folder segment is blocked, in or out of the repo. `.gitignore`, `.gitattributes`, `.github/` and `.githooks/` stay allowed.
+- `protectedInRepo()`: emptied of the lab's `data`, traces and tenant rules. Kept as the place for "applied migrations" in M1.
+
+**`.claude/hooks/protect-paths.test.mjs`**, adapted. Same harness (spawns the real hook with stdin JSON). Groups rewritten for the new rules, keeping every Windows path form the lab tests (backslashes, drive paths, mixed case, `\\?\`, trailing dot and space, NTFS streams, 8.3 names, dot segments, Git Bash `/c/`, POSIX root, fail-closed input). New near-miss cases: `.gitignore`, `.github/workflows/ci.yml`, `.githooks/pre-push`, `package.json`, `lockfile.md`, `.envrc`.
+
+**`.claude/agents/verifier.md`**: frontmatter `name`, `description`, `tools: Read, Grep, Glob, Bash, PowerShell`. Body: run the verification commands, compare the change with its plan in `docs/plans/`, report pass or fail per item with output, fix nothing. Read-only here means no `Edit` or `Write` tool; it needs a shell to run the checks, as B9 describes.
+
+## PR 3: tooling skeleton
+
+| File | Content |
+|---|---|
+| `package.json` (root) | `private`, `"type": "module"`, `workspaces: ["engine", "apps/*"]`, `devEngines.runtime` = node `24.21.0` with `onFail: "error"`, scripts `typecheck`, `lint`, `test`, `test:hooks`. Dev dependencies: `typescript`, `eslint`, `@eslint/js`, `typescript-eslint`, `@types/node` `^24` |
+| `package-lock.json` | Generated by `npm install` |
+| `tsconfig.json` | The lab's options (`nodenext`, `strict`, `noUncheckedIndexedAccess`, `noEmit`, `erasableSyntaxOnly`, `verbatimModuleSyntax`, `allowImportingTsExtensions`) |
+| `eslint.config.mjs` | Flat config from the typescript-eslint quickstart: `defineConfig`, `js.configs.recommended`, `tseslint.configs.recommended`. Not type-aware yet |
+| `engine/package.json`, `engine/src/index.ts`, `engine/test/smoke.test.ts` | One exported constant and one `node:test` case that imports it. Proves type stripping, imports, the runner and typecheck work end to end |
+| `apps/req/package.json`, `apps/req/README.md` | Placeholder only. Expo is created in M3 |
+| `.githooks/pre-push` | POSIX `sh`. Reads the stdin lines git sends and exits 1 if any remote ref is `refs/heads/main` |
+| `.githooks/pre-commit` | POSIX `sh`. Runs `gitleaks git --pre-commit --redact --staged --verbose`. If gitleaks is missing it fails with the install command, it does not skip |
+
+**Node pin:** one source of truth, `devEngines.runtime` in the root `package.json`. npm checks it before `install`, `ci` and `run` and stops on a mismatch; CI reads the same field through `node-version-file: package.json`. No `.nvmrc` to drift.
+
+**TypeScript version:** `typescript-eslint` 8.71 supports TypeScript `>=4.8.4 <6.1.0`. TypeScript 7 (what the lab uses) is outside that, so M0 pins `typescript` to `~6.0`. Open point for you: Dependabot will offer the TypeScript 7 major and `npm ci` will fail on it. I can add a second `ignore` for it next to `@types/node`, or leave the red PR as the signal. Default: leave it out, since you asked for one ignore.
+
+Both git hooks get the executable bit in the index (`git update-index --chmod=+x`) so they also run on Linux and macOS.
+
+## PR 4: CI and Dependabot
+
+**`.github/workflows/ci.yml`**: triggers `pull_request` and `push` to `main`. Top-level `permissions: contents: read`. `concurrency` cancels older runs. Two jobs, each `ubuntu-latest` with `timeout-minutes`.
+
+| Job | Steps |
+|---|---|
+| `check` (10 min) | checkout (`persist-credentials: false`), setup-node with `node-version-file: package.json` and `cache: npm`, `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `node --test .claude/hooks/protect-paths.test.mjs` |
+| `secrets` (5 min) | checkout with `fetch-depth: 0`, download gitleaks 8.30.1 `linux_x64`, check its SHA-256 against the release checksum file, run `gitleaks git --redact --no-banner` |
+
+Pins, checked today with `gh api` against each action's own repo:
+- `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)
+- `actions/setup-node@820762786026740c76f36085b0efc47a31fe5020` (v7.0.0)
+
+**gitleaks in CI is the release binary, not `gitleaks-action`.** The action is under a proprietary licence since v2 and needs `GITHUB_TOKEN`; the binary is MIT, needs no token, and is pinned by version and checksum. Cost: Dependabot can't bump it, so the version is raised by hand (noted in a comment).
+
+**`.github/dependabot.yml`**: `github-actions` at `/` weekly; `npm` at `/` weekly (root covers workspaces) with the `@types/node` major ignore and the lab's comment, updated to Node 24.
+
+## What you install or run by hand
+
+| When | Step |
+|---|---|
+| Before PR 1 | `winget install Gitleaks.Gitleaks` (8.30.1 is in winget), then open a new terminal and run `gitleaks version` |
+| Before PR 1 is pushed | `gitleaks dir docs/` once, since the pre-commit hook does not exist until PR 3 |
+| After PR 3 merges | `git config core.hooksPath .githooks` in this clone. It is local config, so it is needed again in every new clone. Claude is denied from running it |
+| After PR 3 merges | Check it took: `git config --get core.hooksPath` prints `.githooks` |
+| After PR 4 merges | GitHub repo Settings: confirm Dependabot alerts and security updates are on; Insights, Dependency graph, Dependabot shows no config error |
+| Each PR | You merge. I show the exact steps and commands first |
+
+No API keys or `.env` are needed in M0.
+
+## Verification
+
+- **PR 1:** render the Mermaid-free docs in preview; every link resolves; `gitleaks dir docs/` clean.
+- **PR 2:** `node --test .claude/hooks/protect-paths.test.mjs` all green, output pasted. A mutation sweep on the hook: break each rule in turn (env, each lock file, `.git/`, odd segments, fail-closed) and confirm a test fails, restoring from backup copies, not `git checkout`. Live check: ask Claude to edit `.env` and `package-lock.json` and confirm both are blocked.
+- **PR 3:** `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` all pass, output pasted. Pre-push: pipe a `refs/heads/main` line into `.githooks/pre-push` and get exit 1; a feature branch line gets exit 0. Pre-commit: stage a file with a fake key pattern and confirm the commit is refused, then remove it.
+- **PR 4:** the PR's own run is green on both jobs. Confirm the `secrets` job fails when the expected checksum is changed (tested on the branch, then reverted).
+- **Review:** not by this session. You run the review in a fresh session, or I use a read-only reviewer subagent if you say so (one agent, one light run per PR). I fix what it reports.
+
+## Not in M0
+
+Format and lint after each edit hook, the test-file lock hook, the applied-migrations rule, skills, `REVIEW.md`, mutation tooling in CI, Docker and Postgres setup, Expo, any engine code. All arrive with the milestone that needs them.
+
+## Official docs checked
+
+| Config | Source |
+|---|---|
+| Hook entry shape (`command`, `args`, `timeout`), PreToolUse input, exit 2 | https://code.claude.com/docs/en/hooks |
+| Permission rules: deny, ask, allow order; `Bash` and `PowerShell` rules; `/path` anchor; `Edit` covers `Write` | https://code.claude.com/docs/en/permissions |
+| Subagent frontmatter (`name`, `description`, `tools`) | https://code.claude.com/docs/en/sub-agents |
+| Workflow `permissions`, `concurrency`, triggers | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax |
+| SHA pinning, read-only token | https://docs.github.com/en/actions/reference/security/secure-use |
+| `node-version-file` (reads `devEngines`) | https://github.com/actions/setup-node |
+| Dependabot `ignore`, `update-types`, workspaces at `/` | https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference |
+| `devEngines`, `workspaces`, `private` | https://docs.npmjs.com/cli/v11/configuring-npm/package-json and https://docs.npmjs.com/cli/v11/using-npm/workspaces |
+| Type stripping and the tsconfig options | https://nodejs.org/api/typescript.html |
+| `node --test` by path, exit code | https://nodejs.org/api/test.html |
+| ESLint flat config with TypeScript | https://typescript-eslint.io/getting-started/ |
+| pre-push stdin format, pre-commit, hooks directory | https://git-scm.com/docs/githooks |
+| `core.hooksPath` | https://git-scm.com/docs/git-config |
+| `text=auto eol=lf`, `binary` | https://git-scm.com/docs/gitattributes |
+| gitleaks commands and flags | https://github.com/gitleaks/gitleaks |
+| ADR format | https://adr.github.io/ |
+
+**Not verified, said plainly:**
+- The docs pages were read through a summarising fetch, so wording in PRs will say "per the docs" with the link, not quote.
+- The workflow syntax fetch did not return the `timeout-minutes` section. The key is in use in the lab's workflow; I will confirm it on the docs page before PR 4.
+- `--pre-commit` and `--staged` come from gitleaks' own `.pre-commit-hooks.yaml`, not its README. I will confirm with `gitleaks git --help` once it is installed.
+- Whether a subagent's `tools` list accepts `PowerShell` by that name: the hooks docs use it as a tool name, the subagent page does not list tool names. Checked in PR 2 by running the verifier once.
+- Per the lab's earlier finding, `update-types` in a Dependabot `ignore` affects version updates only, so a security update could still open an `@types/node` major PR.
+
+## Drift from the plan
+
+Recorded here as the build goes, per `docs/plans/README.md`.
+
+- **PR 1:** added `docs/adr/README.md` (format and index of the ADRs). Added threat model row E8 ("a model decides instead of the policy"), taken from proposal A4 principle 1; it is not a row in B8.
