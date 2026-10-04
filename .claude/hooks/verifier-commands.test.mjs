@@ -55,6 +55,7 @@ function allowed(name, commands) {
 
 allowed('the path hook test', ['node --test .claude/hooks/protect-paths.test.mjs']);
 allowed('the verifier hook test', ['node --test .claude/hooks/verifier-commands.test.mjs']);
+allowed('the hook registration test', ['node --test .claude/hooks/hook-registration.test.mjs']);
 allowed('npm test', ['npm test']);
 allowed('npm run typecheck', ['npm run typecheck']);
 allowed('npm run lint', ['npm run lint']);
@@ -220,6 +221,12 @@ blocked('node commands off the list', [
   'node --test .claude/hooks/verifier-commands.mjs',
   'node --test .claude/hooks/verifier-commands.test.mjs .claude/hooks/other.test.mjs',
   'node --test ./.claude/hooks/verifier-commands.test.mjs',
+  'node --test .claude/hooks/hook-registration.test.mjs --watch',
+  'node --test .claude/hooks/hook-registration.test.mjs .claude/hooks/other.test.mjs',
+  'node --test ./.claude/hooks/hook-registration.test.mjs',
+  'node --test .claude/hooks/hook-registration.mjs',
+  'node --test .claude/hooks/hook-registration.test.mjsx',
+  'node --test .claude/hooks/hook-registrations.test.mjs',
   'node --test engine/test/smoke.test.ts',
   'node .claude/hooks/protect-paths.test.mjs',
   'node -e x',

@@ -13,7 +13,8 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
-- `npm run test:hooks`: the two hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push, pre-commit)
+- `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
+- `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push, pre-commit). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
 
 ## Verifying your work
