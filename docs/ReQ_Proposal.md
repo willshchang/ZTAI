@@ -420,7 +420,7 @@ never update or delete. Exportable for audits.
 |---|---|---|
 | Mobile app | Expo (React Native), development build via EAS | One codebase for iOS and Android; push notifications |
 | ZTAI engine and API | TypeScript service in its own package; the ReQ app is just one client of its API | Reuses the lab's agent engine patterns; keeps the engine reusable by other apps and agents |
-| Repo layout | One private repo: `engine/` (policy, lifecycle, record, executors, API) and `apps/req/` (the Expo app) | One place to build, two clear boundaries |
+| Repo layout | One private repo, ZTAI: `engine/` (policy, lifecycle, record, executors, API) and `apps/req/` (the Expo app) | One place to build, two clear boundaries |
 | Database | Postgres: local in Docker while building, Azure-hosted at deploy (option and cost picked then) | Proven, and append-only is enforced by its permissions |
 | Hosting | Azure, deployed from main only | Big-3 cloud; same tenant as the lab |
 | Service identity | Entra managed identity, secrets in Key Vault; local `.env` (gitignored) while building | No secrets in code or config |
@@ -548,7 +548,7 @@ and how often Claude repeats a mistake `CLAUDE.md` should have caught.
 
 ## B11. Open questions
 
-1. Name check for "ReQ" before anything public.
+1. Names, decided last, once there is something finished to show: check "ReQ" and "ZTAI" before anything public.
 2. Hosted Postgres option and cost on Azure (decided at M4).
 3. Retention and personal data in the exportable record.
 4. Built-in accounts for teams with no identity provider: how far to take them.
@@ -696,6 +696,7 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 3, 2026 (night): repo created.** The private repo is ZTAI.
 - **October 3, 2026: plans folder.** Plans live in
   `docs/plans/<date>-<name>.md`, one per milestone or feature, instead of a
   single `plan.md` at the repo root (B9). Old plans stay in the repo as part
