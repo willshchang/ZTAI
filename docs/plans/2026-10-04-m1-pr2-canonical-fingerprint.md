@@ -118,6 +118,15 @@ By hand, one at a time. Each file is copied to the scratchpad first and restored
 - Every mutation in the table fails at least one test; the count goes in the PR body.
 - No raw control characters in the new files.
 
+## Drift from the plan
+
+- **More refusals in `canonicalize`:** a hidden (non-enumerable) property and an array with an extra property are refused too, next to holes, symbol keys and getters.
+- **A blank reason is refused.** The reason must hold at least one character that is not whitespace.
+- **The requester is checked as well as the body.** `normalizeRequest` takes both as unknown input: the requester must be exactly `kind` and `id`.
+- **`fingerprint` checks its own input:** the action must be a string and the blast radius a list of strings.
+- **The sweep grew from 23 to 50 mutations.** 48 fail a test. The two that don't are the two layers behind "return ok only when there are no errors": removing one alone changes nothing, removing both fails 11 tests.
+- **The `\u` trap, again.** Printable `\u` escapes in the RFC sample were turned into real characters when the test file was written. They were put back from code, and every new file was checked for characters outside printable ASCII.
+
 ## Not in this PR
 
 Duplicate-key refusal (M1b), hidden or look-alike characters in free text (M3 rendering), building the blast radius list (PR 4), checking the fingerprint on approve (PR 9), anything with a database.

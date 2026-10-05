@@ -200,6 +200,16 @@ Will accepted the plan on 2026-10-04 with these changes, all folded in above:
 - The policy commit default stands.
 - The first row's `prev_hash` is defined in ADR 0006. `db:roles` never prints secret values.
 
+## Must-haves for the M1b plan
+
+M1b has no plan file yet. Anything M1 hands to it is listed here, and the M1b plan must take every entry or say why not.
+
+- **Refuse duplicate keys in a JSON body** (threat model E12). The route layer refuses a request body that has two keys with the same name, at any depth, before anything else reads it. Decided with Will on 2026-10-04 during PR 2: it can't be done in the canonical module, because a JavaScript object never holds a duplicate.
+
 ## Drift from the plan
 
 Recorded here as the build goes, per `docs/plans/README.md`.
+
+- **PR 2, duplicate keys.** The module table says canonical JSON refuses duplicate keys. It doesn't: `JSON.parse` keeps the last of two same-named keys, so only code that reads the raw text can refuse them, and M1 reads none. Moved to M1b as a must-have (above) with threat row E12.
+- **PR 2, "unknown types" in the validator.** The request validator refuses unknown fields, wrong value types and an unknown requester kind. It lets an unknown but well-formed request type through, so that policy can block it (PR 3) and file the friction report (PR 11).
+- **PR 2 has its own short plan:** `2026-10-04-m1-pr2-canonical-fingerprint.md`.
