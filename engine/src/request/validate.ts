@@ -36,6 +36,19 @@ const ID = /^[\x21-\x7E]{1,255}$/;
 const ID_RULE = 'must be 1 to 255 printable ASCII characters with no spaces';
 // Counted in UTF-16 code units, as JavaScript counts them.
 const MAX_REASON_LENGTH = 2000;
+// Keys that can reach an object's prototype if a later step copies params
+// carelessly. Refused anywhere inside params.
+const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
+// Control characters (Unicode category Cc: line breaks, tabs and the like)
+// and invisible formatting characters (Cf: zero-width characters, the
+// right-to-left override). Letters of any language pass.
+// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Regular_expressions/Unicode_character_class_escape
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+const HIDDEN_RULE = 'a control or invisible character';
+// A name the sender wrote is only put in a message when it is short,
+// printable ASCII. Otherwise the message would carry the very characters
+// the checks refuse.
+const SHOWABLE = /^[\x20-\x7E]{1,64}$/;
 
 // The requester is its own argument and is never read from the body, so a
 // body can't claim to be someone else.
@@ -77,10 +90,36 @@ function refuseUnknownFields(
 ): void {
   for (const field of Object.keys(value)) {
     if (!allowed.includes(field)) {
-      // The name is the sender's text: quoted and cut short before it is
-      // put in a message.
-      errors.push(`${label} has an unknown field ${JSON.stringify(field).slice(0, 80)}`);
+      errors.push(
+        SHOWABLE.test(field)
+          ? `${label} has an unknown field ${JSON.stringify(field)}`
+          : `${label} has an unknown field`,
+      );
     }
+  }
+}
+
+// Walks params through every object and array. Messages name the path and
+// the rule, never a value.
+function checkParams(value: unknown, path: string, errors: string[]): void {
+  if (typeof value === 'string') {
+    if (HIDDEN.test(value)) errors.push(`${path} holds ${HIDDEN_RULE}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => checkParams(item, `${path}[${index}]`, errors));
+    return;
+  }
+  if (!isObject(value)) return;
+  for (const key of Object.keys(value)) {
+    const here = SHOWABLE.test(key) ? `${path}.${key}` : `${path}.(key)`;
+    if (FORBIDDEN_KEYS.includes(key)) {
+      errors.push(`${here} is a key that is not allowed`);
+    }
+    if (HIDDEN.test(key)) {
+      errors.push(`${path} has a key that holds ${HIDDEN_RULE}`);
+    }
+    checkParams(value[key], here, errors);
   }
 }
 
@@ -129,6 +168,8 @@ function readBody(
   }
   if (!isObject(params)) {
     errors.push('params must be an object');
+  } else {
+    checkParams(params, 'params', errors);
   }
   const hasOnBehalfOf = Object.hasOwn(copy, 'on_behalf_of');
   if (hasOnBehalfOf && !isId(on_behalf_of)) {

@@ -184,6 +184,94 @@ test('params that canonical JSON refuses are refused', () => {
   refused(PERSON, body({ params: { a: undefined } }));
 });
 
+for (const key of ['__proto__', 'constructor', 'prototype']) {
+  // JSON.parse makes __proto__ a real key; an object literal would not.
+  const holder = (value: string): unknown => JSON.parse(`{"${key}": ${value}}`);
+
+  test(`a params key named ${key} is refused at the top level`, () => {
+    const errors = refused(PERSON, body({ params: holder('{"admin": true}') }));
+    assert.deepEqual(errors, [`params.${key} is a key that is not allowed`]);
+  });
+
+  test(`a params key named ${key} is refused inside an object`, () => {
+    const errors = refused(PERSON, body({ params: { target: holder('1') } }));
+    assert.deepEqual(errors, [`params.target.${key} is a key that is not allowed`]);
+  });
+
+  test(`a params key named ${key} is refused inside an array`, () => {
+    const errors = refused(PERSON, body({ params: { targets: ['a', holder('1')] } }));
+    assert.deepEqual(errors, [`params.targets[1].${key} is a key that is not allowed`]);
+  });
+}
+
+const HIDDEN_CHARACTERS: readonly (readonly [string, string])[] = [
+  ['a right-to-left override', RIGHT_TO_LEFT_OVERRIDE],
+  ['a zero-width space', ZERO_WIDTH_SPACE],
+  ['a line break', String.fromCharCode(10)],
+  ['a tab', String.fromCharCode(9)],
+];
+
+for (const [name, character] of HIDDEN_CHARACTERS) {
+  const text = `hubspot${character}users`;
+  const rule = 'a control or invisible character';
+
+  test(`a top-level params value with ${name} is refused`, () => {
+    const errors = refused(PERSON, body({ params: { group: text } }));
+    assert.deepEqual(errors, [`params.group holds ${rule}`]);
+  });
+
+  test(`a nested params value with ${name} is refused`, () => {
+    const errors = refused(PERSON, body({ params: { target: { group: text } } }));
+    assert.deepEqual(errors, [`params.target.group holds ${rule}`]);
+  });
+
+  test(`a params value inside an array with ${name} is refused`, () => {
+    const errors = refused(PERSON, body({ params: { groups: ['ok', text] } }));
+    assert.deepEqual(errors, [`params.groups[1] holds ${rule}`]);
+  });
+
+  test(`a params key with ${name} is refused, and is not echoed`, () => {
+    const errors = refused(PERSON, body({ params: { [text]: 'x' } }));
+    assert.deepEqual(errors, [`params has a key that holds ${rule}`]);
+    const nested = refused(PERSON, body({ params: { a: [{ [text]: 'x' }] } }));
+    assert.deepEqual(nested, [`params.a[0] has a key that holds ${rule}`]);
+  });
+}
+
+test('a hidden character below a hidden key is reported without either', () => {
+  const key = `a${RIGHT_TO_LEFT_OVERRIDE}b`;
+  const errors = refused(PERSON, body({ params: { [key]: { note: key } } }));
+  assert.deepEqual(errors, [
+    'params has a key that holds a control or invisible character',
+    'params.(key).note holds a control or invisible character',
+  ]);
+});
+
+test('params text in other languages passes', () => {
+  const jose = `Jos${E_ACUTE}`;
+  const french = `Comptabilit${E_ACUTE} fran${String.fromCharCode(0xe7)}aise`;
+  const result = normalizeRequest(
+    PERSON,
+    body({ params: { user: jose, groups: [french], [french]: { owner: jose } } }),
+  );
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.request.params.user, jose);
+});
+
+test('an over-long params key is not echoed in a message', () => {
+  const key = 'k'.repeat(65);
+  const errors = refused(PERSON, body({ params: { [key]: `a${ZERO_WIDTH_SPACE}` } }));
+  assert.deepEqual(errors, ['params.(key) holds a control or invisible character']);
+});
+
+test('an unknown field name with a hidden character is not echoed', () => {
+  const field = `approved${RIGHT_TO_LEFT_OVERRIDE}`;
+  const errors = refused(PERSON, body({ [field]: true }));
+  assert.deepEqual(errors, ['body has an unknown field']);
+  const requester = refused({ ...PERSON, [field]: true }, body());
+  assert.deepEqual(requester, ['requester has an unknown field']);
+});
+
 test('a body that is not a plain object is refused', () => {
   refused(PERSON, null);
   refused(PERSON, undefined);
