@@ -136,8 +136,10 @@ By hand, one at a time. Each file is copied to the scratchpad first and restored
 ### After the fresh-session review of PR 6
 
 - **Ids are stricter than planned.** The plan said 1 to 200 characters. `requester.id` and `on_behalf_of` must now be 1 to 255 printable ASCII characters with no spaces, the OpenID Connect limit on the `sub` claim. Before, a line break, a blank id or a right-to-left override passed.
-- **`params` is walked at every depth.** The keys `__proto__`, `constructor` and `prototype` are refused, and so is any key or string value with a control (Cc) or invisible formatting (Cf) character. Text in other languages passes. `canonicalize` is unchanged.
-- **Messages don't carry the sender's text.** An unknown field name or a `params` key is shown only when it is short printable ASCII. Values are never shown.
+- **`params` is walked at every depth.** The keys `__proto__`, `constructor` and `prototype` are refused, and so is any key or string value with a control (Cc) or invisible formatting (Cf) character. Letters of any language pass. `canonicalize` is unchanged. Two known limits, both in threat row P12: invisible characters outside those two categories (U+2028, U+2029, the no-break space) still pass, and the joiners and direction marks some scripts need (U+200C to U+200F) are refused.
+- **Messages don't carry the sender's text.** An unknown field name is shown, quoted, only when it is printable ASCII of at most 64 characters. A `params` key is shown in a path only when it is letters, digits, `_` and `-`, at most 64 characters; otherwise the path says `(key)`. Values are never shown. There is no cap yet on how many errors one request can produce; body size limits come with the API in M1b.
+- **Sweep after the review fixes: 81 mutations, 79 fail a test.** This replaces the count of 52 above. The two that don't are the same two layers as before. The sweep found one missing test, an id with a DEL character (0x7F), which was added.
+- **Second verifier run.** It found that a `params` key could be written to read like part of an error message (keys were put in paths unquoted), and that three doc claims said more than the code does. Both fixed.
 - **A non-ASCII guard test** (`engine/test/unit/source-ascii.test.ts`) fails if a `.ts` file under `engine/src` or `engine/test` holds anything but printable ASCII, newline and tab.
 - **New threat row P12,** and a second M1b must-have in the M1 plan (the requester id is `tid` plus `oid`).
 

@@ -133,6 +133,7 @@ const BAD_IDS: readonly (readonly [string, string])[] = [
   ['spaces only', '   '],
   ['a tab', 'maya\tchen'],
   ['a line break', 'maya\nchen'],
+  ['a line break at the end', 'maya.chen\n'],
   ['a right-to-left override', `maya${RIGHT_TO_LEFT_OVERRIDE}chen`],
   ['a zero-width space', `maya${ZERO_WIDTH_SPACE}chen`],
   ['a non-ASCII letter', `jos${E_ACUTE}`],
@@ -263,6 +264,26 @@ test('an over-long params key is not echoed in a message', () => {
   const key = 'k'.repeat(65);
   const errors = refused(PERSON, body({ params: { [key]: `a${ZERO_WIDTH_SPACE}` } }));
   assert.deepEqual(errors, ['params.(key) holds a control or invisible character']);
+});
+
+test('a params key written to read like a message is not echoed', () => {
+  const value = `a${ZERO_WIDTH_SPACE}`;
+  for (const key of ['a holds a control or invisible character', '(key)', 'a.b', 'a[0]']) {
+    const errors = refused(PERSON, body({ params: { [key]: value } }));
+    assert.deepEqual(errors, ['params.(key) holds a control or invisible character']);
+  }
+});
+
+test('an empty params key and a long printable one are allowed', () => {
+  const params = { '': 'x', ['k'.repeat(300)]: 'y', 'a key with spaces': 'z' };
+  assert.equal(normalizeRequest(PERSON, body({ params })).ok, true);
+});
+
+test('an over-long unknown field name is not echoed', () => {
+  const errors = refused(PERSON, body({ ['f'.repeat(65)]: true }));
+  assert.deepEqual(errors, ['body has an unknown field']);
+  const shown = refused(PERSON, body({ ['f'.repeat(64)]: true }));
+  assert.deepEqual(shown, [`body has an unknown field "${'f'.repeat(64)}"`]);
 });
 
 test('an unknown field name with a hidden character is not echoed', () => {

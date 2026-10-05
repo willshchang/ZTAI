@@ -41,7 +41,11 @@ const MAX_REASON_LENGTH = 2000;
 const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
 // Control characters (Unicode category Cc: line breaks, tabs and the like)
 // and invisible formatting characters (Cf: zero-width characters, the
-// right-to-left override). Letters of any language pass.
+// right-to-left override). Letters of any language pass. Known limits, in
+// threat model P12: Cf also holds the joiners and direction marks that
+// Persian, Arabic, Hebrew and several Indic scripts use, so those are
+// refused; and invisible characters outside Cc and Cf (U+2028, U+2029, the
+// no-break space) pass.
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Regular_expressions/Unicode_character_class_escape
 const HIDDEN = /[\p{Cc}\p{Cf}]/u;
 const HIDDEN_RULE = 'a control or invisible character';
@@ -49,6 +53,10 @@ const HIDDEN_RULE = 'a control or invisible character';
 // printable ASCII. Otherwise the message would carry the very characters
 // the checks refuse.
 const SHOWABLE = /^[\x20-\x7E]{1,64}$/;
+// A params key goes into a path unquoted, so the rule is tighter: no
+// spaces, dots or brackets, or a key could be written to read like a
+// message or like the "(key)" placeholder.
+const PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 // The requester is its own argument and is never read from the body, so a
 // body can't claim to be someone else.
@@ -112,7 +120,7 @@ function checkParams(value: unknown, path: string, errors: string[]): void {
   }
   if (!isObject(value)) return;
   for (const key of Object.keys(value)) {
-    const here = SHOWABLE.test(key) ? `${path}.${key}` : `${path}.(key)`;
+    const here = PATH_KEY.test(key) ? `${path}.${key}` : `${path}.(key)`;
     if (FORBIDDEN_KEYS.includes(key)) {
       errors.push(`${here} is a key that is not allowed`);
     }
