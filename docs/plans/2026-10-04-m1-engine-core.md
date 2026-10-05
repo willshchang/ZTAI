@@ -205,6 +205,7 @@ Will accepted the plan on 2026-10-04 with these changes, all folded in above:
 M1b has no plan file yet. Anything M1 hands to it is listed here, and the M1b plan must take every entry or say why not.
 
 - **Refuse duplicate keys in a JSON body** (threat model E12). The route layer refuses a request body that has two keys with the same name, at any depth, before anything else reads it. Decided with Will on 2026-10-04 during PR 2: it can't be done in the canonical module, because a JavaScript object never holds a duplicate.
+- **The requester id is the token's `tid` plus `oid`, never `upn` or email** (threat model P12, E7). Microsoft's guidance is to use "the immutable claim values `tid` and `oid` as a combined key", and never `email`, `preferred_username`, `unique_name` or `upn` for authorization: they can change or be set by an admin or a user. https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation . `on_behalf_of` uses the same stable id, not a name or an address. The id must fit the validator's rule from PR 2: 1 to 255 printable ASCII characters with no spaces. Decided with Will on 2026-10-04 after the review of PR 6.
 
 ## Drift from the plan
 

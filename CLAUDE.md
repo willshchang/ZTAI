@@ -51,6 +51,6 @@ The permission rules in `.claude/settings.json` match the command text and are n
 ## Things Claude gets wrong
 - Restoring files with `git checkout --` during a mutation sweep wipes uncommitted work. Restore from the sweep's own backup copies.
 - `graph` is a reserved word in Mermaid; never use it as a node id. Render every diagram before the PR.
-- Writing `\u` escapes through a bash heredoc can turn them into real hidden Unicode characters. Write such content from code and check for control characters.
+- Writing `\u` escapes with any tool that writes files (Write, Edit, a bash heredoc) can turn them into the real characters, some of them hidden. Build such characters in code (`String.fromCharCode`), or write the file from code, and check the result. `engine/test/unit/source-ascii.test.ts` fails on any non-ASCII or control character in the engine's `.ts` files.
 - TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7 yet. Don't bump it, and don't copy TypeScript 7 settings from the lab repo.
 - A Bash rule such as `git commit * --no-verify*` does not match `git commit --no-verify`: the space before the flag is part of the rule. Check a new rule against the wildcard table in the permissions docs.

@@ -133,6 +133,14 @@ By hand, one at a time. Each file is copied to the scratchpad first and restored
 - **The sweep grew from 23 to 52 mutations.** 50 fail a test. The two that don't are the two layers behind "return ok only when there are no errors": removing one alone changes nothing, removing both fails 11 tests. The plan said a survivor means a missing test; these two are kept as they are because no input can tell them apart.
 - **The `\u` trap, again.** Printable `\u` escapes in the RFC sample were turned into real characters when the test file was written. They were put back from code, and every new `.ts` file was checked for characters outside printable ASCII. This plan file itself holds a few visible non-ASCII letters in the test case list.
 
+### After the fresh-session review of PR 6
+
+- **Ids are stricter than planned.** The plan said 1 to 200 characters. `requester.id` and `on_behalf_of` must now be 1 to 255 printable ASCII characters with no spaces, the OpenID Connect limit on the `sub` claim. Before, a line break, a blank id or a right-to-left override passed.
+- **`params` is walked at every depth.** The keys `__proto__`, `constructor` and `prototype` are refused, and so is any key or string value with a control (Cc) or invisible formatting (Cf) character. Text in other languages passes. `canonicalize` is unchanged.
+- **Messages don't carry the sender's text.** An unknown field name or a `params` key is shown only when it is short printable ASCII. Values are never shown.
+- **A non-ASCII guard test** (`engine/test/unit/source-ascii.test.ts`) fails if a `.ts` file under `engine/src` or `engine/test` holds anything but printable ASCII, newline and tab.
+- **New threat row P12,** and a second M1b must-have in the M1 plan (the requester id is `tid` plus `oid`).
+
 ## Not in this PR
 
 Duplicate-key refusal (M1b), hidden or look-alike characters in free text (M3 rendering), building the blast radius list (PR 4), checking the fingerprint on approve (PR 9), anything with a database.
