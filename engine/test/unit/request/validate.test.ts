@@ -136,6 +136,7 @@ const BAD_IDS: readonly (readonly [string, string])[] = [
   ['a right-to-left override', `maya${RIGHT_TO_LEFT_OVERRIDE}chen`],
   ['a zero-width space', `maya${ZERO_WIDTH_SPACE}chen`],
   ['a non-ASCII letter', `jos${E_ACUTE}`],
+  ['a DEL character', `maya${String.fromCharCode(0x7f)}chen`],
 ];
 
 const GOOD_IDS: readonly (readonly [string, string])[] = [
