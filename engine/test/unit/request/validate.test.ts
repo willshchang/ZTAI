@@ -121,14 +121,61 @@ test('an empty, blank or over-long reason is refused', () => {
   assert.equal(normalizeRequest(PERSON, body({ reason: 'x'.repeat(2000) })).ok, true);
 });
 
-test('an empty or over-long on_behalf_of is refused', () => {
-  refused(PERSON, body({ on_behalf_of: '' }));
-  refused(PERSON, body({ on_behalf_of: 'x'.repeat(201) }));
-  assert.equal(
-    normalizeRequest(PERSON, body({ on_behalf_of: 'x'.repeat(200) })).ok,
-    true,
-  );
-});
+// Built from code points, so this file stays plain ASCII.
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202e);
+const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
+const E_ACUTE = String.fromCharCode(0xe9);
+
+const BAD_IDS: readonly (readonly [string, string])[] = [
+  ['empty', ''],
+  ['256 characters', 'x'.repeat(256)],
+  ['a space inside', 'maya chen'],
+  ['spaces only', '   '],
+  ['a tab', 'maya\tchen'],
+  ['a line break', 'maya\nchen'],
+  ['a right-to-left override', `maya${RIGHT_TO_LEFT_OVERRIDE}chen`],
+  ['a zero-width space', `maya${ZERO_WIDTH_SPACE}chen`],
+  ['a non-ASCII letter', `jos${E_ACUTE}`],
+];
+
+const GOOD_IDS: readonly (readonly [string, string])[] = [
+  ['a GUID', '3f2504e0-4f89-41d3-9a0c-0305e82c3301'],
+  ['an apostrophe', "o'brien@contoso.com"],
+  ['a plus sign', 'will+test@example.com'],
+  ['a 21-digit number', '110169484474386276334'],
+  ['an Okta-style id', '00u1a2b3c4D5e6F7g8h9'],
+  ['exactly 255 characters', 'x'.repeat(255)],
+];
+
+for (const [name, id] of BAD_IDS) {
+  test(`requester.id is refused: ${name}`, () => {
+    const errors = refused({ kind: 'person', id }, body());
+    assert.deepEqual(errors, [
+      'requester.id must be 1 to 255 printable ASCII characters with no spaces',
+    ]);
+  });
+
+  test(`on_behalf_of is refused: ${name}`, () => {
+    const errors = refused(PERSON, body({ on_behalf_of: id }));
+    assert.deepEqual(errors, [
+      'on_behalf_of must be 1 to 255 printable ASCII characters with no spaces',
+    ]);
+  });
+}
+
+for (const [name, id] of GOOD_IDS) {
+  test(`requester.id is accepted: ${name}`, () => {
+    const result = normalizeRequest({ kind: 'agent', id }, body());
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.request.requester.id, id);
+  });
+
+  test(`on_behalf_of is accepted: ${name}`, () => {
+    const result = normalizeRequest(PERSON, body({ on_behalf_of: id }));
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.request.on_behalf_of, id);
+  });
+}
 
 test('params that canonical JSON refuses are refused', () => {
   refused(PERSON, body({ params: { amount: 1.5 } }));
@@ -154,8 +201,6 @@ test('a badly formed requester is refused', () => {
   refused(null, body());
   refused('maya.chen', body());
   refused({ kind: 'person' }, body());
-  refused({ kind: 'person', id: '' }, body());
-  refused({ kind: 'person', id: 'x'.repeat(201) }, body());
   refused({ kind: 'person', id: 7 }, body());
   refused({ kind: 'person', id: 'maya.chen', roles: ['owner'] }, body());
 });

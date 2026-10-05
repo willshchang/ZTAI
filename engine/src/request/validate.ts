@@ -25,8 +25,16 @@ const BODY_FIELDS: readonly string[] = [
 // Lowercase letters, digits and underscores, starting with a letter, 64 at
 // most. Plain ASCII, so two names can't look alike and differ.
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
-// Lengths are counted in UTF-16 code units, as JavaScript counts them.
-const MAX_ID_LENGTH = 200;
+// An id (requester.id, on_behalf_of) is 1 to 255 printable ASCII characters
+// with no spaces. OpenID Connect Core says the sub claim "MUST NOT exceed 255
+// ASCII characters", so an Entra oid, an Okta id or a Google sub all fit:
+// https://openid.net/specs/openid-connect-core-1_0.html
+// Nothing invisible can sit in an id: no line break, no blank id, no
+// right-to-left override that flips how a name reads on an approval card
+// (threat model P12).
+const ID = /^[\x21-\x7E]{1,255}$/;
+const ID_RULE = 'must be 1 to 255 printable ASCII characters with no spaces';
+// Counted in UTF-16 code units, as JavaScript counts them.
 const MAX_REASON_LENGTH = 2000;
 
 // The requester is its own argument and is never read from the body, so a
@@ -77,11 +85,7 @@ function refuseUnknownFields(
 }
 
 function isId(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length >= 1 &&
-    value.length <= MAX_ID_LENGTH
-  );
+  return typeof value === 'string' && ID.test(value);
 }
 
 function readRequester(input: unknown, errors: string[]): Requester | undefined {
@@ -98,7 +102,7 @@ function readRequester(input: unknown, errors: string[]): Requester | undefined 
     errors.push('requester.kind must be person or agent');
   }
   if (!isId(id)) {
-    errors.push(`requester.id must be a string of 1 to ${MAX_ID_LENGTH} characters`);
+    errors.push(`requester.id ${ID_RULE}`);
   }
   if (errors.length > before) return undefined;
   return { kind: kind as RequesterKind, id: id as string };
@@ -128,7 +132,7 @@ function readBody(
   }
   const hasOnBehalfOf = Object.hasOwn(copy, 'on_behalf_of');
   if (hasOnBehalfOf && !isId(on_behalf_of)) {
-    errors.push(`on_behalf_of must be a string of 1 to ${MAX_ID_LENGTH} characters`);
+    errors.push(`on_behalf_of ${ID_RULE}`);
   }
   if (
     typeof reason !== 'string' ||
