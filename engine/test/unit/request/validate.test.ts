@@ -211,7 +211,48 @@ const HIDDEN_CHARACTERS: readonly (readonly [string, string])[] = [
   ['a zero-width space', ZERO_WIDTH_SPACE],
   ['a line break', String.fromCharCode(10)],
   ['a tab', String.fromCharCode(9)],
+  ['a line separator', String.fromCharCode(0x2028)],
+  ['a paragraph separator', String.fromCharCode(0x2029)],
 ];
+
+const CR = String.fromCharCode(13);
+const LF = String.fromCharCode(10);
+const TAB = String.fromCharCode(9);
+
+const BAD_REASONS: readonly (readonly [string, string])[] = [
+  ['a right-to-left override', RIGHT_TO_LEFT_OVERRIDE],
+  ['a zero-width space', ZERO_WIDTH_SPACE],
+  ['a tag character', String.fromCodePoint(0xe0041)],
+  ['a line separator', String.fromCharCode(0x2028)],
+  ['a paragraph separator', String.fromCharCode(0x2029)],
+  ['a bare carriage return', CR],
+  ['a carriage return after a line break', LF + CR],
+  ['the bell character', String.fromCharCode(7)],
+];
+
+for (const [name, character] of BAD_REASONS) {
+  test(`a reason with ${name} is refused`, () => {
+    const errors = refused(PERSON, body({ reason: `I need HubSpot${character}for Q4` }));
+    assert.deepEqual(errors, [
+      'reason holds a control or invisible character (line breaks and tabs are allowed)',
+    ]);
+  });
+}
+
+const GOOD_REASONS: readonly (readonly [string, string])[] = [
+  ['line breaks', `First line${LF}second line${LF}${LF}third line`],
+  ['Windows line breaks', `First line${CR}${LF}second line${CR}${LF}third line`],
+  ['tabs', `Group:${TAB}HubSpot${TAB}Users`],
+  ['an accented name', `Access for Jos${E_ACUTE}`],
+];
+
+for (const [name, reason] of GOOD_REASONS) {
+  test(`a reason with ${name} is accepted and kept as sent`, () => {
+    const result = normalizeRequest(PERSON, body({ reason }));
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.request.reason, reason);
+  });
+}
 
 for (const [name, character] of HIDDEN_CHARACTERS) {
   const text = `hubspot${character}users`;

@@ -39,16 +39,19 @@ const MAX_REASON_LENGTH = 2000;
 // Keys that can reach an object's prototype if a later step copies params
 // carelessly. Refused anywhere inside params.
 const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
-// Control characters (Unicode category Cc: line breaks, tabs and the like)
-// and invisible formatting characters (Cf: zero-width characters, the
-// right-to-left override). Letters of any language pass. Known limits, in
-// threat model P12: Cf also holds the joiners and direction marks that
-// Persian, Arabic, Hebrew and several Indic scripts use, so those are
-// refused; and invisible characters outside Cc and Cf (U+2028, U+2029, the
-// no-break space) pass.
+// Control characters (Unicode category Cc: line breaks, tabs and the like),
+// invisible formatting characters (Cf: zero-width characters, the
+// right-to-left override, tag characters) and the line and paragraph
+// separators (Zl, Zp: U+2028, U+2029). Letters of any language pass. Known
+// limits, in threat model P12: Cf also holds the joiners and direction
+// marks that Persian, Arabic, Hebrew and several Indic scripts use, so
+// those are refused; and the no-break space passes.
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Regular_expressions/Unicode_character_class_escape
-const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const HIDDEN_RULE = 'a control or invisible character';
+// What free text needs and the reason may keep: a line break, a Windows
+// line break and a tab. A carriage return on its own is not one of them.
+const REASON_BREAKS = /\r\n|\n|\t/g;
 // A name the sender wrote is only put in a message when it is short,
 // printable ASCII. Otherwise the message would carry the very characters
 // the checks refuse.
@@ -189,6 +192,8 @@ function readBody(
     reason.length > MAX_REASON_LENGTH
   ) {
     errors.push(`reason must be a string of 1 to ${MAX_REASON_LENGTH} characters`);
+  } else if (HIDDEN.test(reason.replace(REASON_BREAKS, ''))) {
+    errors.push(`reason holds ${HIDDEN_RULE} (line breaks and tabs are allowed)`);
   }
   if (errors.length > before) return undefined;
   return {

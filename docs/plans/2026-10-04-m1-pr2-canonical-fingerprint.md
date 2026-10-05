@@ -143,6 +143,12 @@ By hand, one at a time. Each file is copied to the scratchpad first and restored
 - **A non-ASCII guard test** (`engine/test/unit/source-ascii.test.ts`) fails if a `.ts` file under `engine/src` or `engine/test` holds anything but printable ASCII, newline and tab.
 - **New threat row P12,** and a second M1b must-have in the M1 plan (the requester id is `tid` plus `oid`).
 
+### After the reviewer chat's check of the review fixes
+
+- **Line and paragraph separators are refused in `params`.** The hidden-character rule now covers Zl and Zp (U+2028, U+2029) as well as Cc and Cf. This closes the first limit noted above; the no-break space still passes.
+- **`reason` is held to the same rule,** except that a line break, a Windows line break and a tab are allowed. A carriage return on its own is refused. The reason is still never in the fingerprint.
+- **Sweep: 90 mutations, 88 fail a test.** This replaces the count of 81 above. The two that don't are the same two layers as before.
+
 ## Not in this PR
 
 Duplicate-key refusal (M1b), hidden or look-alike characters in free text (M3 rendering), building the blast radius list (PR 4), checking the fingerprint on approve (PR 9), anything with a database.
