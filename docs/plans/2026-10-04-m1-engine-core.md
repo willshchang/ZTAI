@@ -1,0 +1,206 @@
+# Plan: M1 engine core (policy, lifecycle, record)
+
+Accepted by Will on 2026-10-04, with changes. The changes are folded in below and listed under "Changes at acceptance".
+
+## Context
+
+M0 is merged: repo, hooks, CI, threat model, ADRs 0001 to 0003. `engine/` holds one constant and one smoke test. M1 builds the engine core from the proposal (B2, B3, B5, B6, with the B8 rows tagged M1 and the B9 build rules).
+
+Decided with Will on 2026-10-04:
+
+- **Core only.** M1 builds typed functions over Postgres, tested directly. The HTTP routes of B4 and Entra token checks get their own plan (M1b) before M2. Role and entitlement checks live in the core, so a route can't skip them later.
+- **Migration tool:** node-pg-migrate.
+- **Mutation testing:** hand sweeps in each safety PR (as in M0), then StrykerJS with a CI threshold as the last PR.
+
+Three things Will requires in M1 that the proposal did not list, so PR 1 writes them into Part B first ("if Part B doesn't list it, Mark 1 doesn't build it"):
+
+1. Friction reports in the engine core.
+2. A threat model row for misuse of the kill switch.
+3. The base policy rules (already in B5; M1 builds and tests them).
+
+What "core only" means for trust: every core function takes an `Actor` (`kind`, `id`, `roles`). In M1 the caller supplies it, and tests build it by hand. Proving the actor is real is M1b's job (Entra tokens). Threat rows that depend on the API are marked Built for the core part only.
+
+## Modules, with two lines each to sketch from
+
+All under `engine/src/`. Tests mirror them under `engine/test/unit/` (no database) and `engine/test/db/` (needs Postgres).
+
+| Module | Folder | In two lines |
+|---|---|---|
+| Canonical JSON | `canonical/` | Turns a value into one exact string: keys sorted, no spaces, so the same data always gives the same bytes. Refuses anything it can't write one way only (floats, duplicate keys, odd Unicode). |
+| Fingerprint | `canonical/` | SHA-256 over the canonical action, its parameters and the blast radius list. Free text and model-written text are never passed in, so they can't change it. |
+| Request shape | `request/` | The one shape every request is turned into: who asks (person or agent, on behalf of whom), type, action, params, reason. A validator refuses unknown fields and unknown types. |
+| Policy interface | `policy/types.ts` | A pure function: request plus facts in, tier plus entitled set plus rule name out. No database, no network, no model (ADR 0003). |
+| Base rules | `policy/base.ts` | The five rules every type inherits, run around every type policy by the registry, so a new type can't opt out. Outcomes combine by "strictest wins", which is how Blocked always wins. |
+| Type policies | `policy/access.ts`, `policy/agent-permission.ts` | One file per request type: which groups are allowlisted, which tier each gets, which team may decide, and the blast radius list. Plain data plus a small function. |
+| Policy version | `policy/version.ts` | Reads the policy's git commit from `ZTAI_POLICY_COMMIT` and refuses to start without a 40-character hash. Gives the `policy:<rule>@<commit>` string for the record. |
+| Directory (facts) | `directory/` | Answers "is this requester known, who owns this agent, who is in this team". M1 has a static list for the lab; Entra backs it later behind the same interface. |
+| Database access | `db/` | One `pg` pool and a `withTransaction` helper. Every query uses parameters, never string building. |
+| Record chain | `record/` | Appends one event: hash = SHA-256 of the previous hash plus this event's canonical text. `verifyChain` walks it and reports the first row that doesn't link. |
+| Lifecycle states | `lifecycle/states.ts` and a migration | The B2 state diagram as a table of allowed moves. A database trigger refuses any move not in the table, and any new row that doesn't start as `received`, so a bug in the code can't skip a state. |
+| Intake | `lifecycle/submit.ts` | Stores the request as `received`, runs policy, moves it to `auto_approved`, `pending` or `blocked`, and writes the record, all in one transaction. A repeat with the same idempotency key and the same content returns the first request; the same key with different content is refused. |
+| Decisions | `lifecycle/decide.ts` | Approve, Decline, Escalate, Circle back. Checks the actor is in the entitled set and passes the base rules, checks the fingerprint the approver saw, then changes state and writes the record together. |
+| Approvals | `lifecycle/approvals.ts` | An approval row holds the fingerprint, an expiry and `used_at`. `consumeApproval` is one UPDATE that only succeeds once, for the same fingerprint, before expiry. |
+| Expiry | `lifecycle/expire.ts` | Moves `pending` requests past their time to `expired` and records it. Takes a clock as input so tests don't wait. |
+| Kill switch | `killswitch/` | One row per tenant: paused or not. Only a person with the Owner or Security role can change it, a reason is required, and every change and every refused attempt is recorded. |
+| Friction reports | `friction/` | An "I'm stuck" report: what I was given, what I needed, what I got, what I did instead. Stored and chained like any event, and the engine always takes the stricter path when it files one. |
+
+## Design details
+
+**Base rules (B5) and where each is enforced**
+
+| Rule | Enforced in | How |
+|---|---|---|
+| Unknown requesters blocked | `evaluate()` | Requester not in the directory, unknown request type, or an agent asking for a type outside its allowed list: Blocked |
+| Pending caps | Intake, before a request is stored | The identity's open requests are counted. At or over its cap the new request is refused with a clear reason, no request row is created, and an `alert.raised` event for the owner goes on the record. There is no held state |
+| Blocked always wins | `combine()` | Outcomes are ordered blocked > escalation > auto-approve. Any rule that says Blocked ends it, whatever the type policy says |
+| No self-approval | `mayDecide()` and the entitled set | The decider can't be the requester or the "on behalf of" person. The requester is also removed from the entitled set |
+| No approving your own agent | `mayDecide()` and the entitled set | The decider can't be the owner of the requesting agent |
+
+One test loops over every registered request type and checks the rules, so a new type is covered the day it is added.
+
+**Lifecycle held by the database.** Three controls, each with its own test:
+
+- A `BEFORE UPDATE` trigger on `requests` refuses any state move that is not in `request_transitions`.
+- A `BEFORE INSERT` trigger refuses a new row whose state is not `received`.
+- Request content is immutable after insert: type, action, params, requester, on behalf of (and the other columns that describe what was asked). The app role gets `UPDATE` on the columns that legitimately change only (state, tier, rule, policy version, expiry and the like), by a column-level grant. A test tries to change each locked column under the app role and expects a refusal for every one.
+
+**Idempotency keys.** Scoped to (`tenant_id`, requester, key), held by a unique constraint. A repeat with the same key and the same canonical content returns the first request and creates nothing. A repeat with the same key and different content is refused. Both cases, and the same key used by two different requesters, have tests.
+
+**Kill switch (M1 scope: pause all auto-approvals).** While paused, a request the policy would auto-approve goes to `pending` for the type's team instead. Pausing is the strict direction; resuming is the risky one, so both need the role and a reason. Agents can never change it (`kind` must be `person`).
+
+**Friction report shape (eval-shaped).** `reporter` (agent id or `engine:<module>`), `stage`, `request_id` (optional), `input` (canonical, structured), `expected`, `observed`, `blocked_on` (`missing_fact`, `unknown_type`, `ambiguous_rule`, `conflicting_rules`, `invalid_input`, `other`), `tried`, `outcome_taken`. Input plus expected plus observed is a test case, so a report can become a permanent eval later (B9). Rules: filing a report never grants anything; free text has a size cap and is never read by policy or put in a fingerprint; a per-identity cap stops flooding. Engine call sites in M1: unknown request type, a missing fact (agent with no owner), a refused state change, a chain that fails to verify. See ADR 0007.
+
+**Record chain.** Columns: `tenant_id`, `seq`, `event_type`, `request_id`, `body` (the canonical text that was hashed), `prev_hash`, `hash`, `created_at`. `UNIQUE (tenant_id, seq)` and `UNIQUE (tenant_id, prev_hash)` make the database refuse a fork. A transaction-level advisory lock per tenant keeps two writers from colliding. The app role gets `INSERT` and `SELECT` only; the test also tries `TRUNCATE`. The first row's `prev_hash` is defined in ADR 0006.
+
+**Two database roles.** `ztai_owner` runs migrations and owns the tables. `ztai_app` is what the engine connects as: no DDL, no write on `request_transitions`, insert and read only on `record_chain`. A small script (`npm run db:roles`) creates the app role from env values, the same way locally and in CI. The script never prints a secret value: not the password, not a connection string that holds one.
+
+**Tables in M1:** `requests`, `decisions`, `approvals`, `agents`, `record_chain` (B3), plus `request_transitions`, `kill_switch`, `friction_reports` (new, added to B3 in PR 1). `executions` comes in M2 and `devices` in M3. Every table has `tenant_id`.
+
+**Migrations never change once merged.** Two parts, both in PR 5:
+
+- An `ask` rule on `Edit(/engine/migrations/**)` in `.claude/settings.json`, so Will sees every migration edit Claude makes. The `protect-paths` hook is not changed.
+- A CI check that fails if a PR modifies, deletes or renames a migration file that exists on `main`. Adding a new file passes. The check has its own tests and sweep.
+
+**Policy commit.** Local runs use whatever `ZTAI_POLICY_COMMIT` is set to and tests use a fixed value. CI and deploy set it from the checked-out commit.
+
+**Tests.** `npm test` stays database-free (`engine/test/unit/`). `npm run test:db` runs `engine/test/db/` and fails, not skips, when the database URL is missing. The verifier's hook already allows `npm run test*`.
+
+## Library and config choices, checked
+
+| Choice | Version seen | Why | Source |
+|---|---|---|---|
+| `pg` (node-postgres), no ORM | 8.23.1, MIT | Docs list Node 24 as supported, ESM imports, pool, parameterised queries. SQL stays visible, which suits a schema where permissions and triggers are the control | https://node-postgres.com/ , https://node-postgres.com/features/queries , https://node-postgres.com/features/transactions |
+| `@types/pg` | 8.23.1 | Types for the above | https://www.npmjs.com/package/@types/pg |
+| `node-pg-migrate` | 9.0.0, MIT, peer `pg <9` | Each migration runs in a transaction, takes a lock, checks order. `export const down = false` marks a migration as forward only | https://salsita.github.io/node-pg-migrate/getting-started , https://salsita.github.io/node-pg-migrate/cli , https://salsita.github.io/node-pg-migrate/migrations/ |
+| Postgres 18 (`postgres:18.6` image) | 18.6 is current, supported to Nov 2030 | Latest supported major. From 18 the volume mounts at `/var/lib/postgresql`, not `/var/lib/postgresql/data` | https://www.postgresql.org/support/versioning/ , https://hub.docker.com/_/postgres |
+| `compose.yaml` | n/a | One service, port bound to `127.0.0.1:5432` only, named volume, `pg_isready` healthcheck, password from `.env` | https://docs.docker.com/reference/compose-file/services/ |
+| Postgres in CI | n/a | A service container on the `check` job with a health check, then migrate, then `test:db` | https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers |
+| Env loading | Node 24 | `node --env-file-if-exists=.env`, stable since 24.10. No dotenv package | https://nodejs.org/api/cli.html |
+| Canonical JSON: own code, RFC 8785 rules | n/a | About 40 lines, limited to strings, safe integers, booleans, null, arrays and objects, so the hard number rule never applies. No dependency in the fingerprint path. (`canonicalize` 5.1.0 is the library alternative) | https://www.rfc-editor.org/rfc/rfc8785 |
+| SHA-256 | Node built in | `node:crypto` `createHash` | https://nodejs.org/api/crypto.html |
+| Validation: own code in M1 | n/a | A handful of shapes, default deny on unknown fields. A schema library is weighed in M1b with the HTTP layer | n/a |
+| Append-only and column-level grants | n/a | Tables give `PUBLIC` nothing by default; privileges are per role and table; `UPDATE` can be granted on named columns; `TRUNCATE` is its own privilege | https://www.postgresql.org/docs/current/ddl-priv.html , https://www.postgresql.org/docs/current/sql-grant.html |
+| Lifecycle triggers | n/a | `BEFORE INSERT` and `BEFORE UPDATE` row triggers read `OLD` and `NEW` and raise an error to refuse | https://www.postgresql.org/docs/current/plpgsql-trigger.html |
+| Chain write lock | n/a | `pg_advisory_xact_lock`, released when the transaction ends | https://www.postgresql.org/docs/current/explicit-locking.html |
+| Test runner | Node 24 | `node --test` with glob patterns, as in M0 | https://nodejs.org/api/test.html |
+| StrykerJS with the TAP runner | 10.0.0, needs Node 22+ | The TAP runner docs name Node's built-in test runner. `thresholds.break` fails the build under the score | https://stryker-mutator.io/docs/stryker-js/tap-runner/ , https://stryker-mutator.io/docs/stryker-js/configuration/ |
+
+Runtime dependencies added to `engine`: `pg` only. Dev: `@types/pg`, `node-pg-migrate`, and Stryker in the last PR. TypeScript stays at `~6.0`.
+
+**Not verified, said plainly**
+
+- The docs were read through a summarising fetch, so PRs will say "per the docs" with the link, not quote.
+- node-pg-migrate: how it loads migration files in an ESM package on Node 24, its programmatic runner, and its plain `.sql` file format were not confirmed. PR 5 starts with a short spike. Plan A is `.js` migrations that hold raw SQL through `pgm.sql`. If the tool fights the setup, the fallback is a small runner of our own and ADR 0004 is superseded in the same PR.
+- The column-level `UPDATE` grant is on the `GRANT` reference page, which was not fetched for this plan. Checked in PR 7 by the test that tries every locked column.
+- Stryker with Node's type stripping (no `tsx`, no build step) is not confirmed. PR 12 starts with a spike and can be dropped without blocking M1.
+- Docker on this machine: the M0 plan found it present. It was not rechecked for this plan, so it is on the by-hand list.
+- Whether Dependabot can bump the Postgres image tag in `compose.yaml` and the workflow. Until checked, it is raised by hand like gitleaks.
+- Postgres 19 is due around now. The versioning page showed 18 as the newest on 2026-10-04.
+
+## ADRs M1 needs
+
+| # | Decision | Lands in |
+|---|---|---|
+| 0004 | Migration tool: node-pg-migrate, forward only, merged migrations never change | PR 1 |
+| 0005 | Database access: `pg`, no ORM, two roles (owner migrates, app runs), lifecycle and request content held by the database | PR 1 |
+| 0006 | Canonical JSON, the fingerprint and the chain hash: RFC 8785 rules on a limited value set, SHA-256, what is and isn't hashed, the first row's `prev_hash` | PR 1 |
+| 0007 | Friction reports: shape, who may file, stricter-path rule, how they become evals | PR 1 |
+| 0008 | Mutation tooling: StrykerJS, which folders, the threshold | PR 12 |
+
+## PR split and order
+
+Twelve small PRs, each on its own branch off an up-to-date `main`. Pure code first (no Docker needed), then the database, then the features that need both.
+
+| # | Branch | What | Threat rows touched |
+|---|---|---|---|
+| 1 | `docs/m1-engine-core` | This plan, ADRs 0004 to 0007, proposal edits, new threat rows as Planned | E10, E11 added; P1 and E7 retagged (core in M1, API in M1b) |
+| 2 | `feat/canonical-fingerprint` | Canonical JSON, fingerprint, request shape and validator | P3 (fingerprint part) |
+| 3 | `feat/policy-base-rules` | Policy interface, base rules, `combine`, registry, policy version, directory interface with the static list | P2, E7 (unknown part), E8 |
+| 4 | `feat/policy-request-types` | Access and Agent permission policies, blast radius lists, the all-types test | P9, E6 (rule string) |
+| 5 | `chore/local-postgres` | `compose.yaml`, `pg`, node-pg-migrate spike, `db:migrate` and `db:roles` scripts, test harness, CI service container, `CLAUDE.md` commands, the `ask` rule on migrations, the CI check that merged migrations don't change | New build pipeline row for changed migrations |
+| 6 | `feat/record-chain` | `record_chain` migration and grants, append, `verifyChain` | E2 |
+| 7 | `feat/lifecycle-schema` | `requests`, `decisions`, `approvals`, `agents`, `request_transitions`, both triggers, column-level grants, `states.ts`; tests try every pair of states, a non-`received` insert, and every locked column | Lifecycle (B2) |
+| 8 | `feat/intake` | `submitRequest`: idempotency key, pending cap refusal with `alert.raised`, policy, record in one transaction | P8, E6 (record part), E7 |
+| 9 | `feat/decisions` | Approve, Decline, Escalate, Circle back, `consumeApproval`, expiry | P1 (core), P2, E1 |
+| 10 | `feat/kill-switch` | `kill_switch` migration, `setKillSwitch`, intake honours it | E10 (core) |
+| 11 | `feat/friction-reports` | `friction_reports` migration, `fileFriction`, the engine call sites, caps | E11 |
+| 12 | `test/stryker-mutation` | Spike, config on `policy/`, `canonical/`, `record/`, CI step with a break threshold, ADR 0008 | B9 rule met |
+
+Every code PR: tests, a hand mutation sweep with the count in the PR body (restored from backup copies, never `git checkout --`), the threat row updated in the same PR, drift notes added to this plan.
+
+**PR 1 edits, listed.** Proposal: friction reports added to Part B (a B2 note and a B3 row), the kill switch misuse row and the friction row added to B8, the three new tables in B3, B4's pending cap wording changed from "held" to "refused", the milestone line gains M1b (API and sign-in), a change log line. `THREAT_MODEL.md`:
+
+- **E10, misuse of the kill switch.** Where: `POST /admin/kill-switch` and the core function behind it. Threat: someone outside Owner and Security flips it; a stolen Owner or Security session resumes auto-approvals mid-incident, or pauses them to flood approvers; an agent flips it; a change goes unnoticed. Control: role check in the core with default deny, person only, reason required, every change and refused attempt on the record, pause is the strict direction. Status: Planned (M1 core, M1b route, M3 alert).
+- **E11, friction reports misused**: flooding, or text that tries to steer a person or a model. Control: per-identity cap, size cap, structured fields, text never read by policy or hashed into a fingerprint, filing never grants. Status: Planned (M1).
+
+## What Will installs or runs by hand
+
+| When | Step |
+|---|---|
+| Before PR 5 | Docker Desktop running: `docker --version` and `docker compose version`. Install guide if needed: https://docs.docker.com/desktop/setup/install/windows-install/ |
+| Before PR 5 | Check nothing else uses port 5432 |
+| With PR 5 | Create `.env` at the repo root. Claude gives the variable names only (`POSTGRES_PASSWORD`, `ZTAI_APP_PASSWORD`, `DATABASE_URL`, `APP_DATABASE_URL`); Will picks local values. Claude never reads the file |
+| With PR 5 | `docker compose up -d`, then `docker compose ps` shows healthy |
+| With PR 5, and after each PR that adds a migration | `npm run db:roles` (once), `npm run db:migrate`, `npm run test:db` |
+| For a clean database | `docker compose down -v` (wipes the volume), then up, roles, migrate again |
+| Each clone | `git config --get core.hooksPath` prints `.githooks` |
+| Each PR | Claude runs both gitleaks scans before the push and puts the results in the PR body. Will runs the review in a fresh session. Will merges; Claude shows the exact steps first |
+
+No API keys, no Entra setup and no Azure in M1.
+
+## Agents
+
+None are needed to build this. Per code PR, one `verifier` run (light, read-only, a few minutes) before the PR opens. Reviews run in a fresh session of Will's, or one read-only reviewer subagent per PR if Will says so.
+
+## Verification
+
+- Every PR: `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks`, output pasted. From PR 5 also `npm run db:migrate` and `npm run test:db`, and CI runs the same against its service container.
+- PR 2: the RFC 8785 sample values give the expected strings; two requests that differ only in reason text have the same fingerprint; one changed parameter changes it.
+- PR 3 and 4: each base rule broken in turn fails a test; the all-types test fails when a type is registered without the base wrapper.
+- PR 5: the CI check fails on a branch that modifies, deletes or renames a migration that is on `main`, and passes when one is added. `db:roles` output holds no secret value.
+- PR 6: under the app role, `UPDATE`, `DELETE` and `TRUNCATE` on `record_chain` are refused; an edit made as the owner is caught by `verifyChain`; removing a grant line or a unique constraint fails a test.
+- PR 7: all 13 by 13 state pairs tried against the database, only the B2 moves pass; an insert in any state but `received` is refused; an update of each locked column under the app role is refused; dropping either trigger or widening the grant fails a test.
+- PR 8: same key and same content returns the first request; same key and different content is refused; the same key from another requester is its own request; over the cap the request is refused, nothing is stored in `requests`, and `alert.raised` is on the record.
+- PR 9: a second `consumeApproval` fails; a wrong fingerprint fails; an expired approval fails; requester and agent owner are refused as deciders.
+- PR 10: a non-Owner, non-Security actor and an agent are refused and the refusal is on the record; while paused, an auto-approve request lands in `pending`.
+- PR 11: an unknown request type ends Blocked with a friction report on the chain; the flood cap holds.
+- End to end, after PR 11: a script walks Loom beats 1 and 4 without the executor: submit, auto-approve, read the record, verify the chain.
+
+## Not in M1
+
+HTTP routes, Entra sign-in, the outbox and executor (`executions`), Revoke, `devices`, push, alert delivery (M1 only records `alert.raised`), freeze one identity, Manager approval, OpenTelemetry.
+
+## Changes at acceptance
+
+Will accepted the plan on 2026-10-04 with these changes, all folded in above:
+
+- The lifecycle trigger also refuses an insert whose state isn't `received`. Request content is immutable after insert, held by column-level `UPDATE` grants, with a test per locked column.
+- Idempotency keys are scoped to (tenant, requester, key). The same key with different content is refused. Both have tests.
+- Over the pending cap the request is refused with a clear reason and `alert.raised` is recorded. No held state. B4's wording is updated in PR 1.
+- The migrations hook rule is replaced by an `ask` rule on `engine/migrations/**` plus a CI check that fails if a PR modifies, deletes or renames a migration file that exists on `main`.
+- The policy commit default stands.
+- The first row's `prev_hash` is defined in ADR 0006. `db:roles` never prints secret values.
+
+## Drift from the plan
+
+Recorded here as the build goes, per `docs/plans/README.md`.
