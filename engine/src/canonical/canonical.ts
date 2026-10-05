@@ -69,6 +69,9 @@ function writeString(value: string): string {
 }
 
 function writeArray(value: readonly unknown[], depth: number): string {
+  if (Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new CanonicalError('an array must be a plain array');
+  }
   const items: string[] = [];
   for (let i = 0; i < value.length; i += 1) {
     items.push(write(ownData(value, String(i)), depth + 1));

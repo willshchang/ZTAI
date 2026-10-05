@@ -26,6 +26,9 @@ export function fingerprint(input: FingerprintInput): string {
   if (typeof action !== 'string') {
     throw new CanonicalError('the action must be a string');
   }
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    throw new CanonicalError('the parameters must be an object');
+  }
   if (
     !Array.isArray(blast_radius) ||
     !blast_radius.every((line) => typeof line === 'string')

@@ -129,6 +129,20 @@ test('a blast radius that is not a list of strings is refused', () => {
   );
 });
 
+test('parameters that are not an object are refused', () => {
+  for (const params of ['group=hubspot-users', ['hubspot-users'], null, 7]) {
+    assert.throws(
+      () =>
+        fingerprint({
+          action: REQUEST.action,
+          params: params as unknown as Request['params'],
+          blast_radius: BLAST_RADIUS,
+        }),
+      CanonicalError,
+    );
+  }
+});
+
 test('an action that is not a string is refused', () => {
   assert.throws(
     () =>

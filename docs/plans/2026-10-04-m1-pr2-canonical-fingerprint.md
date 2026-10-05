@@ -123,9 +123,15 @@ By hand, one at a time. Each file is copied to the scratchpad first and restored
 - **More refusals in `canonicalize`:** a hidden (non-enumerable) property and an array with an extra property are refused too, next to holes, symbol keys and getters.
 - **A blank reason is refused.** The reason must hold at least one character that is not whitespace.
 - **The requester is checked as well as the body.** `normalizeRequest` takes both as unknown input: the requester must be exactly `kind` and `id`.
-- **`fingerprint` checks its own input:** the action must be a string and the blast radius a list of strings.
-- **The sweep grew from 23 to 50 mutations.** 48 fail a test. The two that don't are the two layers behind "return ok only when there are no errors": removing one alone changes nothing, removing both fails 11 tests.
-- **The `\u` trap, again.** Printable `\u` escapes in the RFC sample were turned into real characters when the test file was written. They were put back from code, and every new file was checked for characters outside printable ASCII.
+- **An array must be a plain array.** A subclass of `Array` is refused, like any other object that isn't plain. Found by the verifier.
+- **`fingerprint` checks its own input:** the action must be a string, the parameters an object and the blast radius a list of strings. The parameters check was found by the verifier.
+- **The validator copies through canonical JSON, not field by field.** The requester and the body each go through `canonicalize` and are read back, which gives the fresh copy and the canonical check in one step. Two effects: a body that canonical JSON refuses gives one error and its other faults are not listed, and `params` sits one level down, so it may nest 31 levels, not 32.
+- **Lengths are counted in UTF-16 code units,** where the plan says characters.
+- **Known answer tool.** The expected hash came from .NET's SHA256 class in PowerShell, not `Get-FileHash`, which only hashes files.
+- **Refusal tests are grouped,** not one test per value: Date, Map, Set, a class instance and a null-prototype object share a test, as do bigint, function and symbol.
+- **No separate `test:` commit.** The first sweep found no missing test. The tests for the two verifier findings are in a `fix:` commit with the code.
+- **The sweep grew from 23 to 52 mutations.** 50 fail a test. The two that don't are the two layers behind "return ok only when there are no errors": removing one alone changes nothing, removing both fails 11 tests. The plan said a survivor means a missing test; these two are kept as they are because no input can tell them apart.
+- **The `\u` trap, again.** Printable `\u` escapes in the RFC sample were turned into real characters when the test file was written. They were put back from code, and every new `.ts` file was checked for characters outside printable ASCII. This plan file itself holds a few visible non-ASCII letters in the test case list.
 
 ## Not in this PR
 

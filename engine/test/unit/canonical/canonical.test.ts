@@ -135,6 +135,12 @@ test('an array with an extra property is refused', () => {
   refuses(both);
 });
 
+test('an array that is not a plain array is refused', () => {
+  class List extends Array<number> {}
+  refuses(List.from([1, 2]));
+  refuses({ items: List.from([1]) });
+});
+
 test('a string that is not well-formed Unicode is refused', () => {
   refuses('\ud83d');
   refuses('a\udc00b');
