@@ -3,7 +3,7 @@
 **Document Type:** Product Proposal (living document)  
 **Author:** Will Chang, Zero Trust AI Engineer  
 **Audience:** Will (owner), future collaborators  
-**Last Updated:** October 3, 2026  
+**Last Updated:** October 4, 2026  
 **Status:** **Mark 1.** Scope agreed for the first build. Earlier drafts (v0.1 to v0.3, renamed from iApprove) are Mark 0. Build method follows Anthropic's AI-native SDLC playbook (B9). Since Oct 3 the product core is the **ZTAI engine**; ReQ is its first app (A1, A10).
 
 **How to read this:** Part A is the product: the ZTAI engine, and what ReQ is and how it should feel. Part B is the Mark 1 build spec: exactly what gets built first, and how. Part C is everything designed for later. If Part B doesn't list it, Mark 1 doesn't build it.
@@ -312,9 +312,10 @@ standard as production.
 3. Revoke on the earlier auto-approval sends it back to a person.
 4. "Who approved this?" answered from the record in seconds.
 
-**Milestones:** M0 repo, CI and threat model · M1 engine, policy and record ·
-M2 executor and agent · M3 app · M4 deploy to Azure and the Loom. If M4
-slips, the demo runs over the tailnet (B7) and deploy follows.
+**Milestones:** M0 repo, CI and threat model · M1 engine core: policy,
+lifecycle and record · M1b the API and sign-in (B4) · M2 executor and agent ·
+M3 app · M4 deploy to Azure and the Loom. If M4 slips, the demo runs over the
+tailnet (B7) and deploy follows.
 
 ## B2. Request lifecycle
 
@@ -351,6 +352,16 @@ stateDiagram-v2
 - **Revoke** (auto-approvals only in Mark 1) runs the opposite action
   (remove the member) through the same executor and sends the request back
   to a person.
+- **New requests** always start as `received`; the database refuses any
+  other starting state. What was asked (type, action, parameters, requester,
+  on behalf of) can't be changed after it is stored.
+- **Friction reports.** When an agent or the engine itself can't go on
+  correctly (an unknown request type, a missing fact, rules that disagree),
+  it files a structured "I'm stuck" report instead of guessing: what it was
+  given, what it needed, what it got, and what it did instead. The report is
+  recorded like any other event, filing one never grants anything, and the
+  request takes the stricter outcome. The shape is close to an eval case, so
+  a report can become a permanent eval later (B9, ADR 0007).
 
 ## B3. Data model
 
@@ -366,12 +377,15 @@ single-tenant.
 | `record_chain` | The append-only, hash-chained decision record (B6) |
 | `agents` | Agent identity, owner, allowed request types, pending cap |
 | `devices` | Registered phones per approver, push token, last seen, revoked |
+| `request_transitions` | The allowed lifecycle moves (B2). The engine can read it, never change it |
+| `kill_switch` | Whether auto-approvals are paused, who changed it last, when and why |
+| `friction_reports` | Each "I'm stuck" report from an agent or the engine (B2) |
 
 ## B4. API contract
 
 | Call | Who | Notes |
 |---|---|---|
-| `POST /requests` | People (via the mock ticket script) and agents | Canonical JSON: type, action, params, on behalf of, reason. `Idempotency-Key` header required, so a retry never creates a second request. Returns the id and state |
+| `POST /requests` | People (via the mock ticket script) and agents | Canonical JSON: type, action, params, on behalf of, reason. `Idempotency-Key` header required, so a retry never creates a second request. A key belongs to its requester; the same key with different content is refused. Returns the id and state |
 | `GET /requests/{id}` | The requester | Agents poll for their answer in Mark 1 |
 | `GET /inbox` | Approvers | Only requests this person is entitled to decide |
 | `POST /requests/{id}/actions` | Approvers | Approve, Decline, Circle back, Escalate, Revoke. Approve carries the fingerprint the app showed; the server checks it matches |
@@ -384,7 +398,8 @@ single-tenant.
   prompt injection can't change what gets approved.
 - **Limits:** a pending cap per identity, as a starting guideline: each agent
   1 pending request at a time, a person a few, admins more. Over the cap, the
-  request is held and the owner alerted.
+  request is refused with a clear reason and the owner alerted. Nothing is
+  held or queued.
 
 ## B5. Policy
 
@@ -453,6 +468,8 @@ M0, before code, and updated with every feature.
 | Approved and actual result don't match | Read-back after execution, compared with what was approved, flagged | Mark 1 |
 | Silent auto-approvals | Every one announced; Revoke with no time window | Mark 1 |
 | Agent impersonation | Each agent signs in with its own identity; unknown agents blocked | Mark 1 |
+| Misuse of the kill switch (the wrong person, a stolen session or an agent flips it, or a change goes unnoticed) | `/admin/kill-switch` is for Owner and Security only, people only, with a reason; every change and every refused attempt is recorded | Mark 1 |
+| Friction reports misused (flooding, or text meant to steer a person or a model) | Structured fields, size and per-identity caps; the text is never read by policy or part of a fingerprint; filing never grants | Mark 1 |
 | A spoofed request from another system | Signed webhooks with a replay window | Later, with Slack |
 | Never mind used to flip access on and off | One undo only, short window, note required, both sides notified | Mark 1.1 |
 | Forwarding to someone who shouldn't decide | Someone else lists only entitled people, never the requester | Mark 1.1 |
@@ -484,7 +501,7 @@ deterministic checks: CI, hooks, and Claude never pushing to main.
 | Verification is part of done | Single commands that fail loudly: `npm run build`, `npm test`, `npm run lint`, `npm run typecheck`. `CLAUDE.md` says to run them before reporting a task done, paste the output, and "fix the code, not the test" |
 | Bug fixes, test first | Claude writes the failing test, it's committed, then test files are locked by a hook while Claude fixes the code |
 | Skills for policy | ReQ's own standards as skills, for example an API security skill: every state-changing endpoint writes a record entry, request bodies validated against the schema, no personal data in logs |
-| Hooks for what must always hold | Block edits to `.env*`, lock files, `.git/` and applied migrations; format and lint after each edit; no push to main. Fast and limited to changed files; the full suite runs in CI |
+| Hooks for what must always hold | Block edits to `.env*`, lock files and `.git/`; format and lint after each edit; no push to main. Fast and limited to changed files; the full suite runs in CI. Migrations are guarded differently: Claude asks before editing one, and CI refuses a PR that changes one already on main (ADR 0004) |
 | Permissions | Deny reading `.env*` and secrets; pre-allow the safe build, test and git commands so prompts stay rare |
 | Review | Never by the session that wrote the code: review runs in a fresh session or a read-only reviewer subagent that reports only; the writer fixes, the owner merges. Run `/code-review` that way, locally, before pushing. It reads `CLAUDE.md` but not `REVIEW.md`, so the review rules live in a short Review section of `CLAUDE.md`: three passes (bugs, security, matches the plan), a strict meaning of "Important", a cap on nits. A full `REVIEW.md` comes with managed Code Review. AI findings never approve; the owner merges |
 | Verifier subagent | `.claude/agents/verifier.md`: runs the app, checks the change against its plan in `docs/plans/`, reports only, fixes nothing |
@@ -526,7 +543,7 @@ adds rulesets that block direct pushes to main and merges while checks are red.
 | No secrets in Claude's context | Claude denied from reading `.env*`, state and secret files; it gets safe views instead (plans with redacted values, names only) |
 | Supply chain | Actions pinned to commit SHAs; `GITHUB_TOKEN` read-only by default; Dependabot security updates |
 | Deploys only from main, no stored cloud secrets | GitHub Actions OIDC to Azure, federated credential scoped to the `main` branch, so Azure refuses tokens from any other branch |
-| Database changes | Versioned migrations, forward only, run by CI before the app deploys |
+| Database changes | Versioned migrations, forward only, run by CI before the app deploys. CI fails a PR that modifies, deletes or renames a migration already on main |
 | App releases | EAS preview and production channels; production gets only what was tested in preview |
 | Big decisions written down | ADRs in the repo |
 | Strong owner sign-in | GitHub passkey or 2FA; short-lived, narrowly scoped tokens |
@@ -696,6 +713,13 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 4, 2026: M1 plan accepted.** M1 is the engine core (policy,
+  lifecycle, record); the API and sign-in become M1b (B1). Friction reports
+  added to the engine core (B2, B3, ADR 0007). Three tables added to B3.
+  Over the pending cap a request is refused, not held, and idempotency keys
+  belong to their requester (B4). Two rows added to B8: misuse of the kill
+  switch, and misuse of friction reports. Migrations are guarded by an ask
+  rule and a CI check instead of a hook (B9, ADR 0004). ADRs 0004 to 0007.
 - **October 3, 2026 (night): repo created.** The private repo is ZTAI.
 - **October 3, 2026: plans folder.** Plans live in
   `docs/plans/<date>-<name>.md`, one per milestone or feature, instead of a

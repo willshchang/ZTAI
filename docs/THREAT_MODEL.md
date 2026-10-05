@@ -29,7 +29,7 @@ The status is deliberately plain:
 | **Partial** | Mostly in code, with a stated gap |
 | **Manual** | Needs a human step outside code (documented) |
 | **Gap** | Known and not solved yet. Listed so nobody assumes it is |
-| **Planned (M0 to M4)** | In Mark 1 scope, not built yet. The milestone says when |
+| **Planned (M0 to M4)** | In Mark 1 scope, not built yet. The milestone says when. M1 is the engine core; M1b is the API and sign-in |
 | **Later** | Designed for after Mark 1 (Mark 1.1 or beyond). Not protected today |
 
 Where a threat matches one, it is mapped to the
@@ -66,14 +66,14 @@ The parts and trust boundaries are described in the proposal
 
 | # | Threat | OWASP | Where | Control | Status | Check it |
 |---|---|---|---|---|---|---|
-| P1 | **Approver sees or decides requests they shouldn't** | n/a | `GET /inbox`, `POST /requests/{id}/actions` | Policy sets the entitled set. The API enforces it, not the app | Planned (M1) | Named when built |
+| P1 | **Approver sees or decides requests they shouldn't** | n/a | `GET /inbox`, `POST /requests/{id}/actions` | Policy sets the entitled set. The engine core checks it on every decision, and the API calls the core, so the app can't skip it | Planned (M1 core, M1b API) | Named when built |
 | P2 | **Approving your own request, or your own agent's** | ASI03 | Base policy | Refused by the rules every request type inherits: no self-approval, an agent's owner can't approve that agent's request | Planned (M1) | Named when built |
 | P3 | **A request's text misleads the approver**: hidden characters, fake fields, model-written text that says something other than what runs | LLM01, LLM05, ASI09 | Request card | Structured fields and safe rendering. The fingerprint is a SHA-256 over the canonical action, its parameters and the blast radius shown. Model-written text is never inside the fingerprint | Planned (M1 fingerprint, M3 rendering) | Named when built |
 | P4 | **A lost or stolen phone approves** | n/a | The app | Face ID or fingerprint before Approve. Device list with remote revoke | Planned (M3) | Named when built |
 | P5 | **The same, with a cloned app session** | n/a | The app | Approvals signed by a device key kept in the phone's secure storage, checked by the server | Later | n/a |
 | P6 | **Lock screen shows request details** | LLM02 | Push notifications | Contentless push ("1 request waiting"). Details load after unlock | Planned (M3) | Named when built |
 | P7 | **A fake notification phishes an approver** | n/a | Push notifications | Notifications only open the app, never a sign-in link | Planned (M3) | Named when built |
-| P8 | **Push-bombing an approver into a tired "yes"** | LLM10, ASI09 | Intake | Pending cap per identity, rate limits, alerts to the owner | Planned (M1) | Named when built |
+| P8 | **Push-bombing an approver into a tired "yes"** | LLM10, ASI09 | Intake | Pending cap per identity: over the cap a new request is refused with a clear reason, nothing is held, and an alert for the owner is recorded. Rate limits come with the API | Planned (M1 cap, M1b rate limits, M3 alert delivery) | Named when built |
 | P9 | **Approval fatigue in general** | ASI09 | Policy tiers | The routine is auto-approved by rule, so people see fewer, better requests | Planned (M1) | Named when built |
 | P10 | **Never mind used to flip access on and off** | n/a | Approved summary | One undo only, short window, note required, both sides notified | Later (Mark 1.1) | n/a |
 | P11 | **Forwarding to someone who shouldn't decide** | n/a | Escalate, Someone else | The list shows only entitled people, never the requester | Later (Mark 1.1) | n/a |
@@ -90,9 +90,11 @@ The parts and trust boundaries are described in the proposal
 | E4 | **An executor with too much reach** | LLM06, ASI02 | Executor to Microsoft Graph | One scoped identity per executor. Group allowlist enforced in code, because Graph group permissions are broad | Planned (M2) | Named when built |
 | E5 | **Approved and actual result don't match** | ASI08 | Executor | Read-back after execution, compared with what was approved, any difference flagged | Planned (M2) | Named when built |
 | E6 | **Silent auto-approvals** | n/a | Auto-approve tier | Every one is recorded as `policy:<rule>@<commit>` and announced. Revoke has no time window | Planned (M1 record, M3 feed) | Named when built |
-| E7 | **Agent impersonation** | ASI03 | `POST /requests` | Each agent signs in with its own Entra app identity. Unknown requesters are blocked | Planned (M1 and M2) | Named when built |
+| E7 | **Agent impersonation** | ASI03 | `POST /requests` | Each agent signs in with its own Entra app identity. Unknown requesters are blocked | Planned (M1 unknown requesters blocked in the core, M1b sign-in, M2 the agent's identity) | Named when built |
 | E8 | **A model decides** instead of the policy | LLM06, ASI01 | Policy | Policy as code sets the tier and who may approve. A model never approves or routes, and may only make a request stricter or narrower | Planned (M1) | Named when built |
 | E9 | **A spoofed request from another system** | n/a | Inbound webhooks | Signed webhooks with a replay window | Later (with Slack) | n/a |
+| E10 | **Misuse of the kill switch**: someone outside Owner and Security flips it; a stolen Owner or Security session resumes auto-approvals in the middle of an incident, or pauses them to flood approvers; an agent flips it; a change goes unnoticed | ASI03 | `POST /admin/kill-switch` and the core function behind it | The role check is in the engine core, default deny: only a person with the Owner or Security role, never an agent. A reason is required. Every change and every refused attempt goes on the record. Pausing is the strict direction: paused, a request the policy would auto-approve goes to a person. A stolen session of an entitled person is not stopped by this row; strong sign-in (B8) and the alert are the answer | Planned (M1 core, M1b route, M3 alert) | Named when built |
+| E11 | **Friction reports misused**: flooding the record, or text written to steer a person or a model that reads it later | LLM01, LLM10, ASI06 | Friction reports ([ADR 0007](adr/0007-friction-reports.md)) | Structured fields, a size cap and a cap per identity. Known reporters only. The text is never read by policy and never part of a fingerprint. Filing never grants, and the request takes the stricter outcome | Planned (M1) | Named when built |
 
 ---
 
@@ -126,6 +128,7 @@ The parts and trust boundaries are described in the proposal
 | **Confused deputy** | A trusted part tricked into using its access for someone else's goal. Binding an approval to one exact action stops it |
 | **Policy as code** | Rules written, reviewed and tested like code. Every change is a PR, and the record stores the commit that decided |
 | **Kill switch** | A person pausing all auto-approvals in an emergency. Separate from the tiers |
+| **Friction report** | A structured "I'm stuck" filed by an agent or the engine instead of guessing: what it was given, what it needed, what it got. Recorded like any other event |
 
 ---
 
@@ -137,6 +140,8 @@ The parts and trust boundaries are described in the proposal
 | OWASP Top 10 for Agentic Applications | https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/ |
 | NIST SP 800-207 Zero Trust Architecture | https://csrc.nist.gov/pubs/sp/800/207/final |
 | PostgreSQL: privileges | https://www.postgresql.org/docs/current/ddl-priv.html |
+| PostgreSQL: GRANT (column privileges) | https://www.postgresql.org/docs/current/sql-grant.html |
+| RFC 8785: JSON Canonicalization Scheme | https://www.rfc-editor.org/rfc/rfc8785 |
 | Azure: immutable blob storage | https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview |
 | Azure: connect GitHub Actions with OpenID Connect | https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect |
 | Expo: sending push notifications | https://docs.expo.dev/push-notifications/sending-notifications/ |

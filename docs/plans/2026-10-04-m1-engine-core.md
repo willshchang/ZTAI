@@ -111,7 +111,6 @@ Runtime dependencies added to `engine`: `pg` only. Dev: `@types/pg`, `node-pg-mi
 
 - The docs were read through a summarising fetch, so PRs will say "per the docs" with the link, not quote.
 - node-pg-migrate: how it loads migration files in an ESM package on Node 24, its programmatic runner, and its plain `.sql` file format were not confirmed. PR 5 starts with a short spike. Plan A is `.js` migrations that hold raw SQL through `pgm.sql`. If the tool fights the setup, the fallback is a small runner of our own and ADR 0004 is superseded in the same PR.
-- The column-level `UPDATE` grant is on the `GRANT` reference page, which was not fetched for this plan. Checked in PR 7 by the test that tries every locked column.
 - Stryker with Node's type stripping (no `tsx`, no build step) is not confirmed. PR 12 starts with a spike and can be dropped without blocking M1.
 - Docker on this machine: the M0 plan found it present. It was not rechecked for this plan, so it is on the by-hand list.
 - Whether Dependabot can bump the Postgres image tag in `compose.yaml` and the workflow. Until checked, it is raised by hand like gitleaks.
