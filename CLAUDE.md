@@ -25,6 +25,7 @@ From the repo root:
 ## Conventions
 - **Default deny.** Input that can't be read or checked is refused.
 - **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails.
+- **Lightweight.** Few runtime dependencies, and each new one needs a stated reason in its PR. Policy stays in-memory and synchronous: no network or disk inside a decision. Safety checks run at test time rather than run time wherever possible. Measure before optimizing (timing arrives with tracing). Order of priority: security first, then correctness, then lightweight. Lightweight is a tie-breaker and never removes a security control.
 - **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
 - **Big decisions get an ADR** in `docs/adr/`.
 - **Commit messages:** `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`.

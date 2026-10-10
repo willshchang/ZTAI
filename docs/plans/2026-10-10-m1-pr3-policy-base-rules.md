@@ -358,8 +358,56 @@ The verifier read the code against this plan and passed all seventeen decisions,
 - **Tests:** twenty reasons, as the plan says (there were eight); `toString` and `hasOwnProperty` as decider; the two fixture agents have different caps.
 - **Sweep after these fixes: 118 mutations, all 118 fail a test.** This replaces the count of 109 above. None is caught by a property test alone.
 
-Known limits, left as they are and open for Will:
+Known limits at that point (the first two were closed by the review of PR 7, below; the third is a PR 4 note):
 
 - **A type policy that throws makes `evaluate` and `mayDecide` throw.** Nothing is granted, but there is no blocked result and no friction flag either. Turning a throw into a blocked outcome with a flag is a small change; it hides a bug behind a tidy result, so it is Will's call.
 - **A type policy that answers differently on a second call** could make the entitled set at intake and `mayDecide` later disagree for reasons other than changed facts. The purity scan looks for clocks and network calls, not for kept state.
 - **`evaluateWithBase` and `mayDecideWithBase` are exported from `base.ts`** and take any policy object. The base rules still run. And a type policy's own `decide` can be called by any code that imports its file. PR 4, where the real type files appear, should add a check that only the registry imports them.
+
+### After the review of PR 7
+
+A fresh session reviewed PR 7 and Will aligned the findings on 2026-10-10. Eight items, a short plan shown in chat first, then built on Will's go.
+
+1. **Important (Security), fixed: `params` was copied with `JSON.stringify`.** A probe showed a getter and a `toJSON` method in `params` both ran inside policy, and a `Date` was quietly turned into text while the request was still auto-approved. That broke ADR 0006 ("refused, not converted") and the purity of policy. Now:
+   - Every field of the request is read as plain data. A getter is refused and never called. The reason is not read at all.
+   - `params` is copied through `canonicalize`, which refuses what it can't write one way only and converts nothing. The copy is deep-frozen.
+   - The requester, type, action and `on_behalf_of` must be the shapes the validator produces.
+   - Anything else is blocked with rule `blocked_invalid_request`, before any lookup or rule, with no friction flag (threat row E11). `mayDecide` answers `not_entitled` and never throws.
+   - The policy folder may now import one value from outside itself, `canonical/canonical.ts`. The purity scan names that one file, scans it with the same word list, and fails if it ever imports anything.
+2. **A type policy that throws is blocked, never rethrown.** Rule `blocked_type_policy_error`, friction flag `other` with code `type_policy_error`. `mayDecide` answers `not_entitled`. This closes the first open limit above.
+3. **Every result carries a `notice` for the requester.** Fixed, general text per rule; the detailed rule stays for the record. The table, approved by Will:
+
+   | Rule | Notice |
+   |---|---|
+   | `blocked_unknown_requester`, `blocked_agent_no_owner` | This request can't be processed. |
+   | `blocked_invalid_request` | This request isn't in a format the engine accepts. |
+   | `blocked_unknown_type`, `blocked_type_not_allowed_for_agent` | This request type isn't available. |
+   | the three `on_behalf_of` rules | On behalf of isn't allowed for this request. |
+   | `blocked_type_policy_error`, `blocked_invalid_type_outcome`, `blocked_unknown_team`, `blocked_no_outcome`, `blocked_unknown_tier` | We couldn't process this request because of a technical issue. It has been reported. |
+   | `blocked_no_eligible_decider` | This request can't be decided. It has been reported. |
+   | a type policy's own blocked rule | This request isn't allowed by policy. |
+   | any escalation | This request is waiting for a decision. |
+   | auto_approve | This request was approved by policy. |
+
+   The grouping is on purpose: an unknown requester is not told it is unknown, an agent can't tell "no such type" from "not on my list", and `on_behalf_of` can't be used to test whether an id is in the directory. Two tests Will asked for: every rule code has a notice in the table, and a notice never holds the request's ids, params or reason.
+4. **`mayDecide` messages follow the same idea.** `decider_unknown`, `decider_is_agent` and `not_entitled` share "You can't decide this request". The codes stay distinct for the record.
+5. **No memory between calls.** A type policy is now `{ type, fallback, create() }`, and `create()` returns a fresh `{ decide }`. The registry keeps only `create` and builds one decider per `evaluate` and one per `mayDecide`, dropped when the call ends. I chose a `create` function over cloning an object because it is plain and a test can count the calls. The purity scan now fails on `let` or `var` at module level. Property P8: evaluate a request, then a batch of other generated requests, then the first again; both results, and both sets of `mayDecide` answers, must be deeply equal. Two stateful fixtures prove the controls bite: one keeps a count on its decider (harmless under fresh deciders, and a test fails if the registry reuses one), one keeps a count outside `create` (the P8 check fails on it). P8 and the scan are tripwires, not proof: a `const` object changed from inside is only seen if it changes an answer within the calls a test makes. This narrows the second open limit above; it does not close it.
+6. **A directory that throws stays a throw, with a name.** Policy lets out one error, `PolicyFactsError`, with the step that failed and the original error as `cause`. Its message never carries an id. A directory answer of the wrong shape counts as a failed lookup. A directory failure inside a type policy keeps its own step and is not turned into a type policy error. What the callers do with it (log, one alert per outage, "temporarily unavailable" for the requester, nothing stored) is a drift note in the M1 plan for PR 8 and M1b.
+7. **The two patterns can't drift.** `request/validate.ts` now exports `NAME` and `ID`, and a test fails if they differ from the copies in `policy/names.ts`.
+8. **The test count is honest.** `node --test` loaded `fixtures.ts` as a test file and counted it as one passing test, so 271 was 270 real tests plus one. The engine script is now `node --test "test/**/*.test.ts"`. Checked on Windows by running the new script on the commit before these fixes: 270.
+
+Also in this round:
+
+- **A new convention, "Lightweight",** in `CLAUDE.md` and the M1 plan, with the order security, then correctness, then lightweight.
+- **Drift notes in the M1 plan:** the cap count under a per-identity lock (PR 8), what to do when the directory fails (PR 8 and M1b), ids as opaque strings with `tid` plus `oid` only in the Entra adapter, the new type policy shape (PR 4).
+- **The outage alert is its own roadmap item** (proposal C1): page-now, separate from friction reports, which are fix-later. I listed it as "not scheduled yet"; it needs a milestone from Will.
+- **One scan rule got narrower.** The banned word `process` now means the Node global in use (`process.` or `process[`), not the plain word, because an approved notice says "We couldn't process this request". A bare alias such as `const p = process` would now pass the scan.
+- **Run-time cost.** Items 1 to 4 add one canonical copy of `params`, one small object and a few string compares per call. That is reasoning, not a measurement; timing arrives with tracing. They are security controls, so by the new convention they would stay even if they did cost something.
+- **Sweep: 155 mutations, all 155 fail a test.** This replaces the count of 118 above. 37 are new, for the controls in this round. None is caught by a property test alone.
+- **Tests: 320**, up from 270.
+
+Known limits after this round:
+
+- **A request built as a Proxy** can still run code when it is inspected. The engine only builds requests with the validator, which returns plain copies.
+- **State kept outside a decider** is caught by tripwires only (item 5).
+- **A type policy file can be imported and called directly** (PR 4 note, unchanged).

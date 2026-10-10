@@ -200,6 +200,16 @@ Will accepted the plan on 2026-10-04 with these changes, all folded in above:
 - The policy commit default stands.
 - The first row's `prev_hash` is defined in ADR 0006. `db:roles` never prints secret values.
 
+## Convention added during M1: Lightweight
+
+Decided with Will on 2026-10-10 after the review of PR 7. Also in `CLAUDE.md`.
+
+- Few runtime dependencies. Each new one needs a stated reason in its PR.
+- Policy stays in-memory and synchronous: no network or disk inside a decision.
+- Safety checks run at test time rather than run time wherever possible.
+- Measure before optimizing. Timing arrives with tracing.
+- Order of priority: security first, then correctness, then lightweight. Lightweight is a tie-breaker and never removes a security control.
+
 ## Must-haves for the M1b plan
 
 M1b has no plan file yet. Anything M1 hands to it is listed here, and the M1b plan must take every entry or say why not.
@@ -226,5 +236,15 @@ Recorded here as the build goes, per `docs/plans/README.md`.
 - **For PR 11: ADR 0007 wording.** Rule 2 says a request with a friction report "takes the stricter outcome: Blocked or refused, never Auto-approve". A request that escalates to the fallback gets a report and ends as an escalation, which fits "never Auto-approve" but not "Blocked or refused". The `blocked_on` list also has no value for "no eligible decider" (PR 3 uses `other` with a code). PR 11 fixes the wording and the call site list in the ADR.
 - **For PR 9: the entitled set at two points in time.** `mayDecide` reads the facts as they are when a decision is made, so the entitled set can differ from the one at intake. PR 9 records the entitled set at intake and again at decision time, and flags a decider who was not entitled at intake (someone added to the owning team after the request arrived).
 - **For PR 4: subjects and P5.** Every real request type lists each person its `params` name as a subject, with a test per type. Property P5 (the requester's role never changes the outcome) runs over the real registry, not only fixtures.
+- **For PR 8: the pending cap count runs under a lock.** Two requests from the same identity that arrive together must not both pass the cap. The count runs under a per-identity lock inside the intake transaction (a transaction-level advisory lock keyed on tenant and requester, taken before the count), and has a test that sends two at once.
+- **For PR 8 and M1b: when the directory fails.** Policy lets one error out, `PolicyFactsError`, with the step that failed (requester lookup, agent owner lookup, on behalf of lookup, type policy lookup, owning team members, fallback members, decider lookup) and the original error as its cause. What the callers do with it:
+  - Every failure is logged with its step and a reference id.
+  - One cap (failures per time window, or how long the outage has lasted) raises a single friction report and a single alert, not one per request.
+  - Optional: a circuit breaker after the cap, so the engine stops calling a directory that is down.
+  - The requester sees only "temporarily unavailable, try again" plus the reference id, never the step.
+  - Intake stores nothing: no request row, no record of a decision that was never made.
+- **The outage alert is its own urgent channel.** "The engine can't decide" is page-now. A friction report is fix-later. They must not share a channel, or the urgent one is lost in the routine one. Added to the proposal's roadmap (C1) as its own item; it still needs a design and a milestone.
+- **Ids stay opaque strings in the engine.** The engine compares them exactly and never reads meaning from them. The `tid` plus `oid` format lives only in the Entra adapter (M1b), which is the one place that builds an id from a token.
+- **For PR 4: type policies have a new shape.** A type policy is `{ type, fallback, create() }`, and `create()` returns a fresh `{ decide }` for each call. The registry builds one per `evaluate` and one per `mayDecide` and drops it after. A type policy file holds `const` only at module level.
 - **For PR 4: only the registry imports a type policy file.** A type policy's `decide` can be called by any code that imports its file, which would skip the base rules. PR 4 adds a test that fails if anything but the registry's wiring imports `policy/access.ts` or `policy/agent-permission.ts`.
 - **For PR 4: `params` are still the requester's strings.** Policy never sees the reason, but a type policy does see `params`. It may only compare those strings exactly against an allowlist, never read meaning from them.

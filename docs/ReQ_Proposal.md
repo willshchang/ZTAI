@@ -596,6 +596,7 @@ and how often Claude repeats a mistake `CLAUDE.md` should have caught.
 | **1.2** | Context packets; Slack as an inbound source (signed requests) |
 | **1.3** | SDLC gate request type: a Claude Code hook asks ReQ before a gated action (production deploy first), dogfooded on ReQ's own repo (A9) |
 | **Then** | The rest of the AI-native core (C2), Manager approval, device-key signing, chain anchoring, more sign-in options (C4), the engine as an MCP server and an SDK (A10) |
+| **Not scheduled yet** | **Outage alert, its own urgent channel.** When the engine can't decide at all (the directory or the database is down), someone is paged now. This is separate from friction reports, which are "fix later". One alert per outage, not one per request. The engine logs each failure with its step and a reference id from M1b; the channel itself still needs a design and a place in the plan |
 
 ## C2. AI-native core (to design)
 
@@ -732,7 +733,9 @@ ReQ as the inbox in front of them.
   person, an agent's owner and the person who receives the access), what
   happens when nobody is left (the tenant Owner as fallback, then Blocked),
   and that Mark 1 has no delegation. One row added to B8: a requester who
-  claims to act for someone else.
+  claims to act for someone else. After the review of PR 7: an outage alert
+  is added to the roadmap (C1) as its own item, separate from friction
+  reports.
 - **October 4, 2026: M1 plan accepted.** M1 is the engine core (policy,
   lifecycle, record); the API and sign-in become M1b (B1). Friction reports
   added to the engine core (B2, B3, ADR 0007). Three tables added to B3.
