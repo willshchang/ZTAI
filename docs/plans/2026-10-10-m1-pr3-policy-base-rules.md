@@ -343,6 +343,7 @@ Kept current as the build goes.
 - **The registry refuses two more things at build:** a type whose fallback is not `tenant_owner`, and a type with no `decide` function.
 - **Every friction flag carries a code,** not only the "no eligible decider" one: `unknown_type`, `agent_owner`, `owning_team`, `no_eligible_decider`.
 - **The lab test also fails on `.com`, `.net`, `.org` and `.io`** in the lab file, next to `@` and a GUID shape.
+- **Docs, beyond the plan:** proposal B8 gets a row for threat E13 next to the B5 lines; the threat model's terms table gains "Subject" and "Fallback decider"; E8 is also mapped to LLM01, since free text steering policy is a prompt injection path.
 
 ### After the verifier run
 
@@ -362,4 +363,3 @@ Known limits, left as they are and open for Will:
 - **A type policy that throws makes `evaluate` and `mayDecide` throw.** Nothing is granted, but there is no blocked result and no friction flag either. Turning a throw into a blocked outcome with a flag is a small change; it hides a bug behind a tidy result, so it is Will's call.
 - **A type policy that answers differently on a second call** could make the entitled set at intake and `mayDecide` later disagree for reasons other than changed facts. The purity scan looks for clocks and network calls, not for kept state.
 - **`evaluateWithBase` and `mayDecideWithBase` are exported from `base.ts`** and take any policy object. The base rules still run. And a type policy's own `decide` can be called by any code that imports its file. PR 4, where the real type files appear, should add a check that only the registry imports them.
-- **Docs, beyond the plan:** proposal B8 gets a row for threat E13 next to the B5 lines; the threat model's terms table gains "Subject" and "Fallback decider"; E8 is also mapped to LLM01, since free text steering policy is a prompt injection path.
