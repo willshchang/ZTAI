@@ -18,10 +18,17 @@ import {
   facts,
   person,
   request,
+  typePolicy,
 } from './fixtures.ts';
 import type { LooseData } from './fixtures.ts';
 
 const AGENT = { kind: 'agent', id: 'a-jml' } as const;
+
+function inputOf(asked: unknown): PolicyInput {
+  const input = toPolicyInput(asked);
+  assert.ok(input !== undefined);
+  return input;
+}
 const NO_DECIDER = { blocked_on: 'other', code: 'no_eligible_decider' };
 
 function withTeams(teams: Record<string, readonly string[]>, more: LooseData = {}): LooseData {
@@ -55,6 +62,7 @@ test('an IT admin and an intern asking for the same finance group get the same o
   assert.deepEqual(intern, {
     tier: 'escalation',
     rule: 'finance_group_needs_finance',
+    notice: 'This request is waiting for a decision.',
     fired: ['finance_group_needs_finance'],
     route: 'team',
     team: 'finance',
@@ -153,6 +161,7 @@ test('a team left empty escalates to the fallback, with a friction flag', () => 
   assert.deepEqual(result, {
     tier: 'escalation',
     rule: 'escalated_fallback_no_eligible_decider',
+    notice: 'This request is waiting for a decision.',
     fired: ['any_team_rule', 'escalated_fallback_no_eligible_decider'],
     route: 'fallback',
     team: 'solo',
@@ -191,6 +200,7 @@ test('an empty fallback is blocked, with a friction flag', () => {
   assert.deepEqual(result, {
     tier: 'blocked',
     rule: 'blocked_no_eligible_decider',
+    notice: "This request can't be decided. It has been reported.",
     fired: ['any_team_rule', 'blocked_no_eligible_decider'],
     route: 'none',
     team: 'solo',
@@ -245,6 +255,7 @@ test('an auto-approval keeps its tier and lists who may revoke it', () => {
   assert.deepEqual(result, {
     tier: 'auto_approve',
     rule: 'standard_group_auto',
+    notice: 'This request was approved by policy.',
     fired: ['standard_group_auto'],
     route: 'team',
     team: 'it',
@@ -273,7 +284,8 @@ test('a requester is looked up under the kind it claims and no other', () => {
   blocked(evaluate({ requester: { kind: 'agent', id: 'p-intern' } }), 'blocked_unknown_requester');
   blocked(evaluate({ requester: { kind: 'person', id: 'a-jml' } }), 'blocked_unknown_requester');
   const odd = { kind: 'service', id: 'p-intern' } as unknown as Request['requester'];
-  blocked(evaluate({ requester: odd }), 'blocked_unknown_requester');
+  // A kind that is neither is not the validator's shape at all.
+  blocked(evaluate({ requester: odd }), 'blocked_invalid_request');
 });
 
 test('an id the directory holds as both a person and an agent is not a known requester', () => {
@@ -466,7 +478,7 @@ test('the same request with many different reasons gives the identical outcome',
 
 test('the policy input holds five named fields and no reason', () => {
   const full = request({ requester: AGENT, on_behalf_of: 'p-it-1' });
-  const input = toPolicyInput(full);
+  const input = inputOf(full);
   assert.deepEqual(input, {
     requester: { kind: 'agent', id: 'a-jml' },
     type: 'finance_access',
@@ -474,7 +486,7 @@ test('the policy input holds five named fields and no reason', () => {
     params: { group: 'finance-reports', user: 'p-intern' },
     on_behalf_of: 'p-it-1',
   });
-  assert.deepEqual(Object.keys(toPolicyInput(request())).sort(), [
+  assert.deepEqual(Object.keys(inputOf(request())).sort(), [
     'action',
     'params',
     'requester',
@@ -486,7 +498,7 @@ test('the policy input holds five named fields and no reason', () => {
 
 test('the policy input holds a frozen copy of params, not the request itself', () => {
   const full = request({ params: { group: 'g', nested: { list: ['a', 'b'] } } });
-  const input = toPolicyInput(full);
+  const input = inputOf(full);
   assert.deepEqual(input.params, full.params);
   assert.notEqual(input.params, full.params);
   assert.ok(Object.isFrozen(input.params));
@@ -500,14 +512,10 @@ test('the policy input holds a frozen copy of params, not the request itself', (
 test('a field added to a request never reaches a type policy', () => {
   const seen: PolicyInput[] = [];
   const registry = createRegistry([
-    {
-      type: 'spy',
-      fallback: 'tenant_owner',
-      decide: (input): TypeOutcome => {
-        seen.push(input);
-        return { tier: 'escalation', rule: 'spy_rule', team: 'finance' };
-      },
-    },
+    typePolicy('spy', (input): TypeOutcome => {
+      seen.push(input);
+      return { tier: 'escalation', rule: 'spy_rule', team: 'finance' };
+    }),
   ]);
   const asked = { ...request({ type: 'spy' }), note: 'more free text', summary: 'model text' };
   registry.evaluate(asked, facts(), NOT_PAUSED);
@@ -520,9 +528,14 @@ test('a field added to a request never reaches a type policy', () => {
 
 // Decision 8: ids are exact strings.
 
-test('an id that differs by case or by a space is unknown', () => {
-  for (const id of ['P-INTERN', 'P-intern', ' p-intern', 'p-intern ', 'p-intern\n']) {
+test('an id that differs by case is unknown, and one with a space is not an id', () => {
+  for (const id of ['P-INTERN', 'P-intern', 'p-Intern']) {
     blocked(evaluate({ requester: { kind: 'person', id } }), 'blocked_unknown_requester');
+  }
+  // Nothing is trimmed: an id with a space or a line break is refused as
+  // it stands, before any lookup.
+  for (const id of [' p-intern', 'p-intern ', 'p-intern\n', 'p intern']) {
+    blocked(evaluate({ requester: { kind: 'person', id } }), 'blocked_invalid_request');
   }
   const result = evaluate({ requester: AGENT, on_behalf_of: 'P-IT-1' });
   assert.deepEqual(result.fired, [
@@ -538,7 +551,12 @@ test('names every object has are unknown ids', () => {
     assert.ok(
       evaluate({ requester: AGENT, on_behalf_of: id }).fired.includes('blocked_unknown_on_behalf_of'),
     );
-    blocked(evaluate({ type: id }), 'blocked_unknown_type');
+  }
+  // As a type: one is a well-formed name nobody registered, the rest are
+  // not names at all.
+  blocked(evaluate({ type: 'constructor' }), 'blocked_unknown_type');
+  for (const type of ['__proto__', 'toString', 'hasOwnProperty']) {
+    blocked(evaluate({ type }), 'blocked_invalid_request');
   }
 });
 
@@ -572,6 +590,7 @@ test('paused turns an auto-approval into an escalation to the same team', () => 
   assert.deepEqual(result, {
     tier: 'escalation',
     rule: 'escalated_auto_approvals_paused',
+    notice: 'This request is waiting for a decision.',
     fired: ['standard_group_auto', 'escalated_auto_approvals_paused'],
     route: 'team',
     team: 'it',
@@ -628,6 +647,7 @@ test('a type policy that says blocked ends it, with nobody entitled', () => {
   assert.deepEqual(result, {
     tier: 'blocked',
     rule: 'never_allowed',
+    notice: "This request isn't allowed by policy.",
     fired: ['never_allowed'],
     route: 'none',
     team: null,

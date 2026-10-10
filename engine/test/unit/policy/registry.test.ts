@@ -13,6 +13,7 @@ import {
   checkBaseRules,
   facts,
   request,
+  typePolicy,
 } from './fixtures.ts';
 import type { TypeSample } from './fixtures.ts';
 
@@ -25,7 +26,7 @@ function sample(): TypeSample {
 }
 
 function policy(type: string, answer: unknown): TypePolicy {
-  return { type, fallback: 'tenant_owner', decide: () => answer as TypeOutcome };
+  return typePolicy(type, () => answer as TypeOutcome);
 }
 
 test('every registered type keeps the base rules', () => {
@@ -41,6 +42,7 @@ test('the check fails on a registry that skips the base rules', () => {
     evaluate: () => ({
       tier: 'auto_approve' as const,
       rule: 'always_auto_rule',
+      notice: 'This request was approved by policy.',
       fired: ['always_auto_rule'],
       route: 'team' as const,
       team: 'finance',
@@ -71,14 +73,10 @@ test('a type that always says auto_approve still can not get past a base check',
 test('the type policy does not run when a base check has fired', () => {
   let calls = 0;
   const registry = createRegistry([
-    {
-      type: 'counted',
-      fallback: 'tenant_owner',
-      decide: (): TypeOutcome => {
-        calls += 1;
-        return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance' };
-      },
-    },
+    typePolicy('counted', (): TypeOutcome => {
+      calls += 1;
+      return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance' };
+    }),
   ]);
   registry.evaluate(
     request({ type: 'counted', requester: { kind: 'person', id: 'p-stranger' } }),
@@ -145,13 +143,17 @@ test('a badly named type is refused', () => {
   }
 });
 
-test('a type with an unknown fallback or no decide function is refused', () => {
-  const noFallback = { type: 'some_type', decide: () => ({ tier: 'blocked', rule: 'no' }) };
+test('a type with an unknown fallback or no create function is refused', () => {
+  const create = () => ({ decide: () => ({ tier: 'blocked', rule: 'no' }) });
+  const noFallback = { type: 'some_type', create };
   assert.throws(() => createRegistry([noFallback as unknown as TypePolicy]), RegistryError);
   const oddFallback = { ...noFallback, fallback: 'everyone' };
   assert.throws(() => createRegistry([oddFallback as unknown as TypePolicy]), RegistryError);
-  const noDecide = { type: 'some_type', fallback: 'tenant_owner' };
-  assert.throws(() => createRegistry([noDecide as unknown as TypePolicy]), RegistryError);
+  const noCreate = { type: 'some_type', fallback: 'tenant_owner' };
+  assert.throws(() => createRegistry([noCreate as unknown as TypePolicy]), RegistryError);
+  // The old shape, a decide function with no create, is refused too.
+  const oldShape = { ...noCreate, decide: () => ({ tier: 'blocked', rule: 'no' }) };
+  assert.throws(() => createRegistry([oldShape as unknown as TypePolicy]), RegistryError);
 });
 
 test('the registry hands out three functions and no type policy', () => {
@@ -166,10 +168,14 @@ test('changing a policy object after it is registered changes nothing', () => {
   const mine = {
     type: 'mine',
     fallback: 'tenant_owner' as const,
-    decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'mine_rule', team: 'finance' }),
+    create: () => ({
+      decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'mine_rule', team: 'finance' }),
+    }),
   };
   const registry = createRegistry([mine]);
-  mine.decide = (): TypeOutcome => ({ tier: 'auto_approve', rule: 'swapped', team: 'finance' });
+  mine.create = () => ({
+    decide: (): TypeOutcome => ({ tier: 'auto_approve', rule: 'swapped', team: 'finance' }),
+  });
   mine.type = 'renamed';
   const result = registry.evaluate(request({ type: 'mine' }), facts(), NOT_PAUSED);
   assert.equal(result.tier, 'escalation');
@@ -181,20 +187,16 @@ test('a type policy can not swap the facts the base rules read', () => {
   const given = facts();
   let seen: unknown;
   const registry = createRegistry([
-    {
-      type: 'swapper',
-      fallback: 'tenant_owner',
-      decide: (_input, view): TypeOutcome => {
-        seen = view;
-        try {
-          // A directory that knows nobody, so no removal would apply.
-          (view as { directory: unknown }).directory = facts({}).directory;
-        } catch {
-          // Frozen: the write is refused.
-        }
-        return { tier: 'escalation', rule: 'swapper_rule', team: 'finance' };
-      },
-    },
+    typePolicy('swapper', (_input, view): TypeOutcome => {
+      seen = view;
+      try {
+        // A directory that knows nobody, so no removal would apply.
+        (view as { directory: unknown }).directory = facts({}).directory;
+      } catch {
+        // Frozen: the write is refused.
+      }
+      return { tier: 'escalation', rule: 'swapper_rule', team: 'finance' };
+    }),
   ]);
   const asked = request({ type: 'swapper', requester: { kind: 'person', id: 'p-fin-1' } });
   const result = registry.evaluate(asked, given, NOT_PAUSED);
@@ -209,8 +211,11 @@ test('a type policy written as an object with its own data still works', () => {
     type: 'with_this',
     fallback: 'tenant_owner' as const,
     team: 'finance',
-    decide(): TypeOutcome {
-      return { tier: 'escalation', rule: 'with_this_rule', team: this.team };
+    create() {
+      const { team } = this;
+      return {
+        decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'with_this_rule', team }),
+      };
     },
   };
   const registry = createRegistry([stateful]);

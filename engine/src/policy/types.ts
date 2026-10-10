@@ -54,11 +54,28 @@ export interface TypeOutcome extends Outcome {
 // people who hold the tenant Owner role.
 export type Fallback = 'tenant_owner';
 
+// One use of a type policy: it judges one request and is thrown away.
+export interface TypeDecider {
+  decide(input: PolicyInput, facts: Facts): TypeOutcome;
+}
+
+// A request type. It hands out a fresh decider for every evaluation, so
+// nothing a decider keeps can carry over from one request to the next.
 export interface TypePolicy {
   readonly type: string;
   readonly fallback: Fallback;
-  decide(input: PolicyInput, facts: Facts): TypeOutcome;
+  create(): TypeDecider;
 }
+
+// Where a directory lookup was being made when it failed.
+export type FactsStep =
+  | 'requester_lookup'
+  | 'agent_owner_lookup'
+  | 'on_behalf_of_lookup'
+  | 'type_policy_lookup'
+  | 'owning_team_members'
+  | 'fallback_members'
+  | 'decider_lookup';
 
 export type Route = 'team' | 'fallback' | 'none';
 
@@ -87,8 +104,11 @@ export interface FrictionFlag {
 
 export interface PolicyResult {
   readonly tier: Tier;
-  // The rule that set the tier.
+  // The rule that set the tier. For the record, not for the requester.
   readonly rule: string;
+  // What the requester is told: fixed, general text that never carries an
+  // id or anything the caller sent, and never helps someone map the system.
+  readonly notice: string;
   // Every rule that fired, in the order it fired.
   readonly fired: readonly string[];
   readonly route: Route;

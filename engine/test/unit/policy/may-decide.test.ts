@@ -6,7 +6,16 @@ import { test } from 'node:test';
 import type { Decider, MayDecideResult } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
 import { createRegistry } from '../../../src/policy/registry.ts';
-import { BASE_DATA, NOT_PAUSED, REGISTRY, agent, facts, person, request } from './fixtures.ts';
+import {
+  BASE_DATA,
+  NOT_PAUSED,
+  REGISTRY,
+  agent,
+  facts,
+  person,
+  request,
+  typePolicy,
+} from './fixtures.ts';
 import type { LooseData } from './fixtures.ts';
 
 const AGENT = { kind: 'agent', id: 'a-jml' } as const;
@@ -43,7 +52,7 @@ test('a member of the owning team who is none of the removed people is allowed',
 });
 
 test('not_entitled: someone outside the owning team', () => {
-  const message = 'You are not entitled to decide this request';
+  const message = "You can't decide this request";
   refusedWith(mayDecide('p-admin'), 'not_entitled', message);
   refusedWith(mayDecide('p-it-1'), 'not_entitled', message);
   // The Owner role grants nothing while the team can decide.
@@ -51,7 +60,9 @@ test('not_entitled: someone outside the owning team', () => {
 });
 
 test('decider_unknown: someone the directory does not know', () => {
-  const message = "You are not in the directory, so you can't decide requests";
+  // The same text as not_entitled, so the answer doesn't tell a stranger
+  // whether an id is in the directory. The code still says which it was.
+  const message = "You can't decide this request";
   refusedWith(mayDecide('p-stranger'), 'decider_unknown', message);
   refusedWith(mayDecide('P-FIN-1'), 'decider_unknown', message);
   refusedWith(mayDecide('constructor'), 'decider_unknown', message);
@@ -61,7 +72,7 @@ test('decider_unknown: someone the directory does not know', () => {
 });
 
 test('decider_is_agent: agents never decide', () => {
-  const message = 'Agents never decide requests';
+  const message = "You can't decide this request";
   // An agent that says it is an agent.
   refusedWith(mayDecide('a-narrow', {}, BASE_DATA, 'agent'), 'decider_is_agent', message);
   // An agent's id sent as a person.
@@ -113,7 +124,7 @@ test('is_subject: nobody decides a request that gives them access', () => {
 });
 
 test('nobody may decide a request that policy blocks', () => {
-  const message = 'You are not entitled to decide this request';
+  const message = "You can't decide this request";
   const everyone = ['p-admin', 'p-fin-1', 'p-fin-2', 'p-it-1', 'p-owner'];
   const blocked: readonly Partial<Request>[] = [
     { type: 'made_up' },
@@ -135,11 +146,11 @@ test('nobody may decide a request that policy blocks', () => {
 
 test('nobody may decide a request its type blocks, even when the type names a team', () => {
   const registry = createRegistry([
-    {
-      type: 'blocked_with_team',
-      fallback: 'tenant_owner',
-      decide: () => ({ tier: 'blocked', rule: 'never_allowed', team: 'finance' }),
-    },
+    typePolicy('blocked_with_team', () => ({
+      tier: 'blocked',
+      rule: 'never_allowed',
+      team: 'finance',
+    })),
   ]);
   const asked = request({ type: 'blocked_with_team' });
   const result = registry.evaluate(asked, facts(), NOT_PAUSED);
@@ -149,7 +160,7 @@ test('nobody may decide a request its type blocks, even when the type names a te
     refusedWith(
       registry.mayDecide(asked, { kind: 'person', id }, facts()),
       'not_entitled',
-      'You are not entitled to decide this request',
+      "You can't decide this request",
     );
   }
 });
@@ -161,7 +172,7 @@ test('when the fallback is in use, an Owner may decide and a removed member may 
   refusedWith(
     mayDecide('p-fin-1', toTeam('solo'), data),
     'not_entitled',
-    'You are not entitled to decide this request',
+    "You can't decide this request",
   );
 });
 
@@ -189,7 +200,7 @@ test('nobody may decide when the fallback is empty too', () => {
 test('the facts are read as they are now: a member who left can no longer decide', () => {
   assert.deepEqual(mayDecide('p-fin-2'), { allowed: true });
   const later = withTeams({ finance: ['p-fin-1'] });
-  refusedWith(mayDecide('p-fin-2', {}, later), 'not_entitled', 'You are not entitled to decide this request');
+  refusedWith(mayDecide('p-fin-2', {}, later), 'not_entitled', "You can't decide this request");
 });
 
 test('a message never carries the id it was asked about', () => {

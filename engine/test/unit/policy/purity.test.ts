@@ -21,7 +21,9 @@ const PURE_FOLDERS = ['policy', 'directory'];
 const BANNED: readonly (readonly [string, RegExp])[] = [
   ['Date', /\bDate\b/],
   ['Math.random', /\bMath\s*\.\s*random\b/],
-  ['process', /\bprocess\b/],
+  // The Node global in use (process.env, process["env"]), not the plain
+  // word: a requester notice says "we couldn't process this request".
+  ['process', /\bprocess\s*[.[]/],
   ['fetch', /\bfetch\b/],
   ['await', /\bawait\b/],
   ['async', /\basync\b/],
@@ -34,7 +36,17 @@ const BANNED: readonly (readonly [string, RegExp])[] = [
   ['setInterval', /\bsetInterval\b/],
   ['require(', /\brequire\s*\(/],
   ['import(', /\bimport\s*\(/],
+  // Module level holds const only, so no file can keep a value that changes
+  // from one decision to the next. (A const object can still be changed
+  // from inside; property P8 is the tripwire for that.)
+  ['module-level let or var', /^(?:export\s+)?(?:let|var)\b/],
 ];
+
+// The one file outside the two folders that policy may import a value
+// from: canonical JSON, which is pure itself. It is scanned with the same
+// word list and must import nothing at all, so the exception can't go
+// stale.
+const PURE_FILES = ['canonical/canonical.ts'];
 
 // Matched against the whole file, not line by line, so an import wrapped
 // over several lines is seen. Group 1 is what sits between the keyword and
@@ -43,44 +55,65 @@ const IMPORT_FROM = /^[ \t]*(?:import|export)\b([^'";]*?)\bfrom\s*['"]([^'"]+)['
 const BARE_IMPORT = /^[ \t]*import\s*()['"]([^'"]+)['"]/gm;
 
 // Returns "file:line word" for each finding, sorted.
-function scan(src: string, folders: readonly string[]): string[] {
+function scan(
+  src: string,
+  folders: readonly string[],
+  files: readonly string[] = [],
+): string[] {
   const found: string[] = [];
   const pure = folders.map((folder) => resolve(src, folder) + sep);
+  const allowed = files.map((file) => resolve(src, file));
+  const scanFile = (file: string, importsAllowed: boolean): void => {
+    const name = relative(src, file).replaceAll('\\', '/');
+    const text = readFileSync(file, 'utf8');
+    text.split('\n').forEach((line, index) => {
+      for (const [word, pattern] of BANNED) {
+        if (pattern.test(line)) found.push(`${name}:${index + 1} ${word}`);
+      }
+    });
+    const imports = [...text.matchAll(IMPORT_FROM), ...text.matchAll(BARE_IMPORT)];
+    for (const match of imports) {
+      // The line the statement starts on.
+      const where = `${name}:${text.slice(0, match.index).split('\n').length}`;
+      const between = match[1] ?? '';
+      const target = match[2] ?? '';
+      if (!importsAllowed) {
+        found.push(`${where} import in a file that must import nothing`);
+        continue;
+      }
+      if (!target.startsWith('./') && !target.startsWith('../')) {
+        found.push(`${where} outside import`);
+        continue;
+      }
+      const resolved = resolve(dirname(file), target);
+      const inside = pure.some((prefix) => resolved.startsWith(prefix));
+      const typeOnly = /^\s+type\b/.test(between);
+      if (!inside && !typeOnly && !allowed.includes(resolved)) {
+        found.push(`${where} import leaves the pure folders`);
+      }
+    }
+  };
   for (const folder of folders) {
     const root = join(src, folder);
     for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
-      const file = join(entry.parentPath, entry.name);
-      const name = relative(src, file).replaceAll('\\', '/');
-      const text = readFileSync(file, 'utf8');
-      text.split('\n').forEach((line, index) => {
-        for (const [word, pattern] of BANNED) {
-          if (pattern.test(line)) found.push(`${name}:${index + 1} ${word}`);
-        }
-      });
-      const imports = [...text.matchAll(IMPORT_FROM), ...text.matchAll(BARE_IMPORT)];
-      for (const match of imports) {
-        // The line the statement starts on.
-        const where = `${name}:${text.slice(0, match.index).split('\n').length}`;
-        const between = match[1] ?? '';
-        const target = match[2] ?? '';
-        if (!target.startsWith('./') && !target.startsWith('../')) {
-          found.push(`${where} outside import`);
-          continue;
-        }
-        const inside = pure.some((prefix) =>
-          resolve(dirname(file), target).startsWith(prefix),
-        );
-        const typeOnly = /^\s+type\b/.test(between);
-        if (!inside && !typeOnly) found.push(`${where} import leaves the pure folders`);
-      }
+      scanFile(join(entry.parentPath, entry.name), true);
     }
   }
+  for (const file of files) scanFile(join(src, file), false);
   return found.sort();
 }
 
 test('nothing under policy or directory trips the scan', () => {
-  assert.deepEqual(scan(SRC, PURE_FOLDERS), []);
+  assert.deepEqual(scan(SRC, PURE_FOLDERS, PURE_FILES), []);
+});
+
+test('policy does import canonical JSON, and only the named exception lets it', () => {
+  // Without the exception the same scan reports that one import and
+  // nothing else.
+  const without = scan(SRC, PURE_FOLDERS);
+  assert.equal(without.length, 1);
+  assert.match(without[0] ?? '', /^policy\/base\.ts:\d+ import leaves the pure folders$/);
 });
 
 test('the scan reads the real files', () => {
@@ -102,7 +135,7 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'const a = Date.now();',
       'const b = new Date();',
       'const c = Math.random();',
-      'const d = process.env.X;',
+      'const d = process.env.X; const d2 = process ["env"];',
       "const e = fetch('https://example.test');",
       'const f = await g();',
       'async function h() {}',
@@ -140,11 +173,38 @@ test('the scan catches each banned word, an outside import and a leaving import'
       "  from 'pg';",
     ];
     writeFileSync(join(root, 'policy', 'wrapped.ts'), `${wrapped.join('\n')}\n`);
+    // Module-level let and var, and the forms that are fine.
+    const levels = [
+      'let count = 0;',
+      'var seen = [];',
+      'export let shared = 1;',
+      'export var other = 2;',
+      'const fine = 1;',
+      'function inner() {',
+      '  let local = 0;',
+      '  var also = 1;',
+      '  return local + also;',
+      '}',
+      'const letter = "let";',
+    ];
+    writeFileSync(join(root, 'policy', 'levels.ts'), `${levels.join('\n')}\n`);
+    // The canonical file: allowed as a value import, and must import nothing.
+    mkdirSync(join(root, 'canonical'));
+    const canonical = ["import { x } from './other.ts';", 'const now = Date.now();', 'let kept = 0;'];
+    writeFileSync(join(root, 'canonical', 'canonical.ts'), `${canonical.join('\n')}\n`);
+    const uses = [
+      "import { canonicalize } from '../canonical/canonical.ts';",
+      "import { y } from '../canonical/other.ts';",
+    ];
+    writeFileSync(join(root, 'policy', 'uses.ts'), `${uses.join('\n')}\n`);
     writeFileSync(join(root, 'policy', 'deep', 'bad.ts'), '// uses Date in a comment\n');
     writeFileSync(join(root, 'directory', 'bad.ts'), 'const z = Date.now();\n');
     writeFileSync(join(root, 'other', 'free.ts'), 'const z = Date.now();\n');
     writeFileSync(join(root, 'policy', 'notes.md'), 'Date and fetch are fine in notes\n');
-    assert.deepEqual(scan(root, PURE_FOLDERS), [
+    assert.deepEqual(scan(root, PURE_FOLDERS, PURE_FILES), [
+      'canonical/canonical.ts:1 import in a file that must import nothing',
+      'canonical/canonical.ts:2 Date',
+      'canonical/canonical.ts:3 module-level let or var',
       'directory/bad.ts:1 Date',
       'policy/bad.ts:1 Date',
       'policy/bad.ts:10 globalThis',
@@ -169,6 +229,11 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'policy/bad.ts:8 eval',
       'policy/bad.ts:9 new Function',
       'policy/deep/bad.ts:1 Date',
+      'policy/levels.ts:1 module-level let or var',
+      'policy/levels.ts:2 module-level let or var',
+      'policy/levels.ts:3 module-level let or var',
+      'policy/levels.ts:4 module-level let or var',
+      'policy/uses.ts:2 import leaves the pure folders',
       'policy/wrapped.ts:1 outside import',
       'policy/wrapped.ts:10 outside import',
       'policy/wrapped.ts:4 import leaves the pure folders',
@@ -187,6 +252,7 @@ test('ordinary words and allowed imports do not trip it', () => {
     const lines = [
       '// update the candidate, evaluate the request, then validate it',
       '// a date, a processed list, a fetched snapshot, awaiting nothing',
+      'const notice = "We could not process this request";',
       'const updated = evaluateWithBase(mandate);',
       'const important = requirement(reimport);',
       "import type { Request } from '../request/types.ts';",

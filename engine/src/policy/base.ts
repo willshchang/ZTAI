@@ -14,13 +14,13 @@
 //
 // Everything in this file is a pure function of its arguments.
 
-import type { AgentFact } from '../directory/types.ts';
-import type { Request } from '../request/types.ts';
+import { CanonicalError, canonicalize } from '../canonical/canonical.ts';
+import type { AgentFact, Directory, PersonFact } from '../directory/types.ts';
 import { combine, RULE_NO_OUTCOME, RULE_PAUSED, RULE_UNKNOWN_TIER } from './combine.ts';
 import { ID_PATTERN, NAME_PATTERN } from './names.ts';
 import type {
-  Decider,
   Facts,
+  FactsStep,
   FrictionFlag,
   MayDecideCode,
   MayDecideResult,
@@ -36,6 +36,7 @@ import type {
 } from './types.ts';
 
 export const RULES = {
+  invalid_request: 'blocked_invalid_request',
   unknown_requester: 'blocked_unknown_requester',
   unknown_type: 'blocked_unknown_type',
   agent_no_owner: 'blocked_agent_no_owner',
@@ -43,21 +44,62 @@ export const RULES = {
   person_on_behalf_of: 'blocked_person_on_behalf_of',
   agent_on_behalf_of_not_owner: 'blocked_agent_on_behalf_of_not_owner',
   unknown_on_behalf_of: 'blocked_unknown_on_behalf_of',
+  type_policy_error: 'blocked_type_policy_error',
   invalid_type_outcome: 'blocked_invalid_type_outcome',
   unknown_team: 'blocked_unknown_team',
   fallback_no_eligible_decider: 'escalated_fallback_no_eligible_decider',
   no_eligible_decider: 'blocked_no_eligible_decider',
   paused: RULE_PAUSED,
+  no_outcome: RULE_NO_OUTCOME,
+  unknown_tier: RULE_UNKNOWN_TIER,
 } as const;
 
 // The names only the base rules may use.
-const RESERVED_RULES: ReadonlySet<string> = new Set([
-  ...Object.values(RULES),
-  RULE_NO_OUTCOME,
-  RULE_UNKNOWN_TIER,
-]);
+const RESERVED_RULES: ReadonlySet<string> = new Set(Object.values(RULES));
 
 const TIERS: readonly string[] = ['auto_approve', 'escalation', 'blocked'];
+
+// What the requester is told. Fixed and general on purpose: the rule name
+// stays on the record, and the notice must not help anyone map the system.
+// So an unknown requester is not told it is unknown, a type that does not
+// exist reads the same as one an agent may not ask for, and all three
+// on_behalf_of rules read the same.
+const NOT_PROCESSED = "This request can't be processed.";
+const NOT_AVAILABLE = "This request type isn't available.";
+const NO_ON_BEHALF_OF = "On behalf of isn't allowed for this request.";
+const TECHNICAL =
+  "We couldn't process this request because of a technical issue. It has been reported.";
+const WAITING = 'This request is waiting for a decision.';
+
+export const NOTICES: Readonly<Record<string, string>> = Object.freeze({
+  [RULES.invalid_request]: "This request isn't in a format the engine accepts.",
+  [RULES.unknown_requester]: NOT_PROCESSED,
+  [RULES.agent_no_owner]: NOT_PROCESSED,
+  [RULES.unknown_type]: NOT_AVAILABLE,
+  [RULES.type_not_allowed_for_agent]: NOT_AVAILABLE,
+  [RULES.person_on_behalf_of]: NO_ON_BEHALF_OF,
+  [RULES.agent_on_behalf_of_not_owner]: NO_ON_BEHALF_OF,
+  [RULES.unknown_on_behalf_of]: NO_ON_BEHALF_OF,
+  [RULES.type_policy_error]: TECHNICAL,
+  [RULES.invalid_type_outcome]: TECHNICAL,
+  [RULES.unknown_team]: TECHNICAL,
+  [RULES.no_outcome]: TECHNICAL,
+  [RULES.unknown_tier]: TECHNICAL,
+  [RULES.no_eligible_decider]: "This request can't be decided. It has been reported.",
+  [RULES.fallback_no_eligible_decider]: WAITING,
+  [RULES.paused]: WAITING,
+});
+
+// For a rule a type policy named, the notice goes by tier alone.
+export const TIER_NOTICES: Readonly<Record<Tier, string>> = Object.freeze({
+  blocked: "This request isn't allowed by policy.",
+  escalation: WAITING,
+  auto_approve: 'This request was approved by policy.',
+});
+
+function noticeFor(tier: Tier, rule: string): string {
+  return Object.hasOwn(NOTICES, rule) ? (NOTICES[rule] ?? TIER_NOTICES[tier]) : TIER_NOTICES[tier];
+}
 
 type BarrierCode = Exclude<MayDecideCode, 'not_entitled'>;
 
@@ -71,15 +113,87 @@ const REMOVAL_REASONS: Readonly<Record<BarrierCode, RemovalReason>> = {
 };
 
 // Fixed text. A message never carries an id or anything else a caller sent.
+// The first three share one text, so an answer doesn't tell a stranger
+// whether an id is in the directory. The code still says which it was.
+const CANT_DECIDE = "You can't decide this request";
 const MESSAGES: Readonly<Record<MayDecideCode, string>> = {
-  decider_is_agent: 'Agents never decide requests',
-  decider_unknown: "You are not in the directory, so you can't decide requests",
+  decider_is_agent: CANT_DECIDE,
+  decider_unknown: CANT_DECIDE,
+  not_entitled: CANT_DECIDE,
   is_requester: "You can't approve your own request",
   is_on_behalf_of: "You can't decide a request made on your behalf",
   is_agent_owner: "You can't decide a request from an agent you own",
   is_subject: "You can't decide a request that gives you access",
-  not_entitled: 'You are not entitled to decide this request',
 };
+
+// The directory failed while policy was reading it. Not a decision: the
+// caller gets this one named error, with the step that failed and the
+// original error as its cause. The message never carries an id.
+export class PolicyFactsError extends Error {
+  readonly step: FactsStep;
+
+  constructor(step: FactsStep, cause: unknown) {
+    super(`the directory failed at step ${step}`, { cause });
+    this.name = 'PolicyFactsError';
+    this.step = step;
+  }
+}
+
+// Every directory read goes through here, so a failure always says where.
+interface Lookups {
+  person(step: FactsStep, id: string): PersonFact | undefined;
+  agent(step: FactsStep, id: string): AgentFact | undefined;
+  team(step: FactsStep, team: string): readonly string[] | undefined;
+  owners(step: FactsStep): readonly string[];
+}
+
+function lookupsOf(facts: Facts): Lookups {
+  const attempt = <T>(step: FactsStep, read: () => T, wellFormed: (value: T) => boolean): T => {
+    let value: T;
+    try {
+      value = read();
+    } catch (cause) {
+      throw new PolicyFactsError(step, cause);
+    }
+    // An answer of the wrong shape is a failed lookup too.
+    if (!wellFormed(value)) {
+      throw new PolicyFactsError(step, new TypeError('the directory answer has the wrong shape'));
+    }
+    return value;
+  };
+  const isFact = (value: unknown): boolean =>
+    value === undefined || (typeof value === 'object' && value !== null);
+  const isIds = (value: unknown): boolean =>
+    Array.isArray(value) && value.every((id) => typeof id === 'string');
+  return {
+    person: (step, id) => attempt(step, () => facts.directory.person(id), isFact),
+    agent: (step, id) =>
+      attempt(
+        step,
+        () => facts.directory.agent(id),
+        (value) => value === undefined || (isFact(value) && isIds(value.allowed_types)),
+      ),
+    team: (step, team) =>
+      attempt(
+        step,
+        () => facts.directory.teamMembers(team),
+        (value) => value === undefined || isIds(value),
+      ),
+    owners: (step) => attempt(step, () => facts.directory.tenantOwners(), isIds),
+  };
+}
+
+// What a getter leaves behind when a field is read: it is never run.
+const REFUSED: unique symbol = Symbol('refused');
+
+// Reads one own property without running any code. A getter gives REFUSED,
+// a missing property gives undefined.
+function ownData(holder: unknown, key: string): unknown {
+  if (typeof holder !== 'object' || holder === null) return REFUSED;
+  const property = Object.getOwnPropertyDescriptor(holder, key);
+  if (property === undefined) return undefined;
+  return 'value' in property ? property.value : REFUSED;
+}
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null) {
@@ -89,21 +203,49 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-// Picks the fields policy may see, one by one, into a new object. The
-// reason is not picked, so nothing after this line can read it. params is
-// a frozen copy, so a type policy can't change the request it is judging.
-export function toPolicyInput(request: Request): PolicyInput {
+// Picks the fields policy may see, one by one, into a new object, or
+// returns undefined if the request is not the shape the validator produces
+// (request/validate.ts). The reason is not picked and not even read, so
+// nothing after this line can see it.
+//
+// No code of the caller's runs here. A getter is refused, not called.
+// params is copied through canonical JSON, which refuses anything it can't
+// write one way only (a float, undefined, a function, an object that is
+// not plain) and converts nothing (ADR 0006). The copy is frozen, so a type
+// policy can't change the request it is judging.
+export function toPolicyInput(request: unknown): PolicyInput | undefined {
+  const requester = ownData(request, 'requester');
+  const kind = ownData(requester, 'kind');
+  const id = ownData(requester, 'id');
+  const type = ownData(request, 'type');
+  const action = ownData(request, 'action');
+  const on_behalf_of = ownData(request, 'on_behalf_of');
+  if (kind !== 'person' && kind !== 'agent') return undefined;
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) return undefined;
+  if (typeof type !== 'string' || !NAME_PATTERN.test(type)) return undefined;
+  if (typeof action !== 'string' || !NAME_PATTERN.test(action)) return undefined;
+  if (
+    on_behalf_of !== undefined &&
+    (typeof on_behalf_of !== 'string' || !ID_PATTERN.test(on_behalf_of))
+  ) {
+    return undefined;
+  }
+  let params: unknown;
+  try {
+    params = JSON.parse(canonicalize(ownData(request, 'params')));
+  } catch (error) {
+    if (!(error instanceof CanonicalError)) throw error;
+    return undefined;
+  }
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    return undefined;
+  }
   return Object.freeze({
-    requester: Object.freeze({
-      kind: request.requester.kind,
-      id: request.requester.id,
-    }),
-    type: request.type,
-    action: request.action,
-    params: deepFreeze(JSON.parse(JSON.stringify(request.params)) as PolicyInput['params']),
-    ...(request.on_behalf_of === undefined
-      ? {}
-      : { on_behalf_of: request.on_behalf_of }),
+    requester: Object.freeze({ kind, id }),
+    type,
+    action,
+    params: deepFreeze(params as PolicyInput['params']),
+    ...(on_behalf_of === undefined ? {} : { on_behalf_of }),
   });
 }
 
@@ -113,18 +255,17 @@ interface Findings {
 }
 
 // The agent's owner, only if that owner is a known person.
-function knownOwner(agent: AgentFact, facts: Facts): string | undefined {
+function knownOwner(agent: AgentFact, lookups: Lookups): string | undefined {
   const { owner } = agent;
   if (owner === undefined) return undefined;
-  if (facts.directory.person(owner) === undefined) return undefined;
-  if (facts.directory.agent(owner) !== undefined) return undefined;
+  if (lookups.person('agent_owner_lookup', owner) === undefined) return undefined;
+  if (lookups.agent('agent_owner_lookup', owner) !== undefined) return undefined;
   return owner;
 }
 
 // The checks that block before any type policy runs. Each one that fires
 // adds a blocked outcome; the first is the one that names the result.
-function baseChecks(input: PolicyInput, facts: Facts, typeKnown: boolean): Findings {
-  const { directory } = facts;
+function baseChecks(input: PolicyInput, lookups: Lookups, typeKnown: boolean): Findings {
   const { requester, on_behalf_of } = input;
   const outcomes: Outcome[] = [];
   const friction: FrictionFlag[] = [];
@@ -134,13 +275,13 @@ function baseChecks(input: PolicyInput, facts: Facts, typeKnown: boolean): Findi
 
   // A requester is looked up under the kind it claims and no other, so an
   // agent's id sent as a person is unknown.
-  const person = requester.kind === 'person' ? directory.person(requester.id) : undefined;
-  const agent = requester.kind === 'agent' ? directory.agent(requester.id) : undefined;
+  const asPerson = lookups.person('requester_lookup', requester.id);
+  const asAgent = lookups.agent('requester_lookup', requester.id);
+  const person = requester.kind === 'person' ? asPerson : undefined;
+  const agent = requester.kind === 'agent' ? asAgent : undefined;
   // One id is one thing. An id the directory holds as both a person and an
   // agent can't be told apart, so it is not known as either.
-  const both =
-    directory.person(requester.id) !== undefined &&
-    directory.agent(requester.id) !== undefined;
+  const both = asPerson !== undefined && asAgent !== undefined;
   if (both || (person === undefined && agent === undefined)) {
     // Nothing more is checked and no friction flag is raised, or anyone
     // could fill the record with reports by sending made-up types.
@@ -154,7 +295,7 @@ function baseChecks(input: PolicyInput, facts: Facts, typeKnown: boolean): Findi
   }
 
   if (agent !== undefined) {
-    if (knownOwner(agent, facts) === undefined) {
+    if (knownOwner(agent, lookups) === undefined) {
       block(RULES.agent_no_owner);
       friction.push({ blocked_on: 'missing_fact', code: 'agent_owner' });
     }
@@ -172,7 +313,7 @@ function baseChecks(input: PolicyInput, facts: Facts, typeKnown: boolean): Findi
     } else if (on_behalf_of !== agent.owner) {
       block(RULES.agent_on_behalf_of_not_owner);
     }
-    if (directory.person(on_behalf_of) === undefined) {
+    if (lookups.person('on_behalf_of_lookup', on_behalf_of) === undefined) {
       block(RULES.unknown_on_behalf_of);
     }
   }
@@ -211,34 +352,60 @@ interface Considered {
   readonly findings: Findings;
   // The checked answer of the type policy, when it ran and answered well.
   readonly typeOutcome: TypeOutcome | undefined;
+  // The type policy threw.
+  readonly failed: boolean;
+}
+
+// The type policy's own frozen view of the facts. The base rules keep
+// reading the facts they were given, so a type policy can't swap the
+// directory under them.
+function viewFor(lookups: Lookups): Facts {
+  const step: FactsStep = 'type_policy_lookup';
+  const directory: Directory = Object.freeze({
+    person: (id: string) => lookups.person(step, id),
+    agent: (id: string) => lookups.agent(step, id),
+    teamMembers: (team: string) => lookups.team(step, team),
+    tenantOwners: () => lookups.owners(step),
+  });
+  return Object.freeze({ directory });
 }
 
 // Runs the base checks, then the type policy only if none of them fired.
 function consider(
   policy: TypePolicy | undefined,
   input: PolicyInput,
-  facts: Facts,
+  lookups: Lookups,
 ): Considered {
-  const findings = baseChecks(input, facts, policy !== undefined);
+  const findings = baseChecks(input, lookups, policy !== undefined);
   if (findings.outcomes.length > 0 || policy === undefined) {
-    return { findings, typeOutcome: undefined };
+    return { findings, typeOutcome: undefined, failed: false };
   }
-  // The type policy gets its own frozen view of the facts. The base rules
-  // keep reading the facts they were given, so a type policy can't swap
-  // the directory under them.
-  const view: Facts = Object.freeze({ directory: facts.directory });
-  const typeOutcome = readTypeOutcome(policy.decide(input, view));
+  let answer: unknown;
+  try {
+    // A fresh decider for this one call, dropped when the call ends, so a
+    // type policy has no memory between requests.
+    answer = policy.create().decide(input, viewFor(lookups));
+  } catch (error) {
+    // A directory failure is not the type policy's fault: it goes up as it
+    // is. Anything else is a broken type policy. It never grants and never
+    // escapes: the request is blocked and flagged for a friction report.
+    if (error instanceof PolicyFactsError) throw error;
+    findings.outcomes.push({ tier: 'blocked', rule: RULES.type_policy_error });
+    findings.friction.push({ blocked_on: 'other', code: 'type_policy_error' });
+    return { findings, typeOutcome: undefined, failed: true };
+  }
+  const typeOutcome = readTypeOutcome(answer);
   if (typeOutcome === undefined) {
     findings.outcomes.push({ tier: 'blocked', rule: RULES.invalid_type_outcome });
-    return { findings, typeOutcome: undefined };
+    return { findings, typeOutcome: undefined, failed: false };
   }
   findings.outcomes.push({ tier: typeOutcome.tier, rule: typeOutcome.rule });
-  return { findings, typeOutcome };
+  return { findings, typeOutcome, failed: false };
 }
 
 interface Screening {
   readonly input: PolicyInput;
-  readonly facts: Facts;
+  readonly lookups: Lookups;
   readonly subjects: readonly string[];
 }
 
@@ -246,16 +413,17 @@ interface Screening {
 // list. Empty means nothing stands in the way. The entitled set and
 // mayDecide both use this one function, so they can't disagree.
 function barriers(screening: Screening, id: string): BarrierCode[] {
-  const { input, facts, subjects } = screening;
-  const { directory } = facts;
+  const { input, lookups, subjects } = screening;
   // Agents never decide (proposal A4, principle 1).
-  if (directory.agent(id) !== undefined) return ['decider_is_agent'];
-  if (directory.person(id) === undefined) return ['decider_unknown'];
+  if (lookups.agent('decider_lookup', id) !== undefined) return ['decider_is_agent'];
+  if (lookups.person('decider_lookup', id) === undefined) return ['decider_unknown'];
   const codes: BarrierCode[] = [];
   if (id === input.requester.id) codes.push('is_requester');
   if (id === input.on_behalf_of) codes.push('is_on_behalf_of');
   const agent =
-    input.requester.kind === 'agent' ? directory.agent(input.requester.id) : undefined;
+    input.requester.kind === 'agent'
+      ? lookups.agent('requester_lookup', input.requester.id)
+      : undefined;
   if (agent !== undefined && id === agent.owner) codes.push('is_agent_owner');
   if (subjects.includes(id)) codes.push('is_subject');
   return codes;
@@ -304,8 +472,8 @@ function routeRequest(
   team: string,
   policy: TypePolicy,
 ): Routed {
-  const { directory } = screening.facts;
-  const members = directory.teamMembers(team);
+  const { lookups } = screening;
+  const members = lookups.team('owning_team_members', team);
   if (members === undefined) {
     // A team the directory doesn't know is a fact that can't be checked.
     // That is not the same as a known team with nobody in it.
@@ -329,7 +497,7 @@ function routeRequest(
       friction: [],
     };
   }
-  const owners = policy.fallback === 'tenant_owner' ? directory.tenantOwners() : [];
+  const owners = policy.fallback === 'tenant_owner' ? lookups.owners('fallback_members') : [];
   const fromFallback = screen(screening, owners, 'fallback');
   const removals = [...fromTeam.removals, ...fromFallback.removals];
   if (fromFallback.entitled.length > 0) {
@@ -352,10 +520,12 @@ function routeRequest(
   };
 }
 
-function frozen(result: PolicyResult): PolicyResult {
+// Freezes a result and adds the requester's notice for its rule.
+function frozen(result: Omit<PolicyResult, 'notice'>): PolicyResult {
   return Object.freeze({
     tier: result.tier,
     rule: result.rule,
+    notice: noticeFor(result.tier, result.rule),
     fired: Object.freeze([...result.fired]),
     route: result.route,
     team: result.team,
@@ -367,14 +537,34 @@ function frozen(result: PolicyResult): PolicyResult {
 
 // One evaluation. policy is undefined when the registry doesn't know the
 // request type. paused is the kill switch input (see combine).
+//
+// It returns a result for every request, however badly formed, and for a
+// type policy that throws. The one thing it lets out is PolicyFactsError,
+// when the directory itself fails.
 export function evaluateWithBase(
   policy: TypePolicy | undefined,
-  request: Request,
+  request: unknown,
   facts: Facts,
   paused: unknown,
 ): PolicyResult {
   const input = toPolicyInput(request);
-  const { findings, typeOutcome } = consider(policy, input, facts);
+  if (input === undefined) {
+    // No friction flag: a malformed request is the sender's doing, and a
+    // report per bad request would let anyone flood the record (threat
+    // model E11).
+    return frozen({
+      tier: 'blocked',
+      rule: RULES.invalid_request,
+      fired: [RULES.invalid_request],
+      route: 'none',
+      team: null,
+      entitled: [],
+      removals: [],
+      friction: [],
+    });
+  }
+  const lookups = lookupsOf(facts);
+  const { findings, typeOutcome } = consider(policy, input, lookups);
   const fired = findings.outcomes.map((outcome) => outcome.rule);
   const combined = combine(findings.outcomes, paused);
   if (combined.rule === RULES.paused) fired.push(RULES.paused);
@@ -402,7 +592,7 @@ export function evaluateWithBase(
 
   const screening: Screening = {
     input,
-    facts,
+    lookups,
     subjects: typeOutcome.subjects ?? [],
   };
   const routed = routeRequest(screening, team, policy);
@@ -443,21 +633,29 @@ function refuse(code: MayDecideCode): MayDecideResult {
 // May this decider decide this request, given the facts as they are now?
 // A pure function; PR 9 calls it on every decision and records a refusal.
 // The specific reason comes before not_entitled, so the message helps.
+// Like evaluateWithBase, it answers for any input and lets out only
+// PolicyFactsError.
 export function mayDecideWithBase(
   policy: TypePolicy | undefined,
-  request: Request,
-  decider: Decider,
+  request: unknown,
+  decider: unknown,
   facts: Facts,
 ): MayDecideResult {
-  if (decider.kind !== 'person') return refuse('decider_is_agent');
   const input = toPolicyInput(request);
-  const { findings, typeOutcome } = consider(policy, input, facts);
+  if (input === undefined) return refuse('not_entitled');
+  const deciderId = ownData(decider, 'id');
+  if (ownData(decider, 'kind') !== 'person') return refuse('decider_is_agent');
+  if (typeof deciderId !== 'string') return refuse('decider_unknown');
+
+  const lookups = lookupsOf(facts);
+  const { findings, typeOutcome, failed } = consider(policy, input, lookups);
+  if (failed) return refuse('not_entitled');
   const screening: Screening = {
     input,
-    facts,
+    lookups,
     subjects: typeOutcome?.subjects ?? [],
   };
-  const [first] = barriers(screening, decider.id);
+  const [first] = barriers(screening, deciderId);
   if (first !== undefined) return refuse(first);
 
   const team = typeOutcome?.team;
@@ -470,7 +668,7 @@ export function mayDecideWithBase(
     return refuse('not_entitled');
   }
   const routed = routeRequest(screening, team, policy);
-  if (routed.blocked || !routed.entitled.includes(decider.id)) {
+  if (routed.blocked || !routed.entitled.includes(deciderId)) {
     return refuse('not_entitled');
   }
   return Object.freeze({ allowed: true });

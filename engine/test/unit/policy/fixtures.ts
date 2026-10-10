@@ -11,6 +11,7 @@ import type {
   Facts,
   PolicyInput,
   PolicyResult,
+  TypeDecider,
   TypeOutcome,
   TypePolicy,
 } from '../../../src/policy/types.ts';
@@ -78,51 +79,53 @@ export function facts(data: LooseData = BASE_DATA): Facts {
   return { directory: looseDirectory(data) };
 }
 
+// A type policy from one function. Each call to create hands out a new
+// decider around it, as a real type policy does.
+export function typePolicy(type: string, decide: TypeDecider['decide']): TypePolicy {
+  return { type, fallback: 'tenant_owner', create: () => ({ decide }) };
+}
+
 function subjectsOf(input: PolicyInput): string[] {
   const { user } = input.params;
   return typeof user === 'string' ? [user] : [];
 }
 
 // A sensitive group: a person on the finance team decides.
-export const FINANCE_ACCESS: TypePolicy = {
-  type: 'finance_access',
-  fallback: 'tenant_owner',
-  decide: (input): TypeOutcome => ({
+export const FINANCE_ACCESS: TypePolicy = typePolicy(
+  'finance_access',
+  (input): TypeOutcome => ({
     tier: 'escalation',
     rule: 'finance_group_needs_finance',
     team: 'finance',
     subjects: subjectsOf(input),
   }),
-};
+);
 
 // A standard group: approved by rule, owned by IT.
-export const STANDARD_ACCESS: TypePolicy = {
-  type: 'standard_access',
-  fallback: 'tenant_owner',
-  decide: (input): TypeOutcome => ({
+export const STANDARD_ACCESS: TypePolicy = typePolicy(
+  'standard_access',
+  (input): TypeOutcome => ({
     tier: 'auto_approve',
     rule: 'standard_group_auto',
     team: 'it',
     subjects: subjectsOf(input),
   }),
-};
+);
 
 // The team comes from params, so a test can point a request at any team.
-export const ANY_TEAM: TypePolicy = {
-  type: 'any_team',
-  fallback: 'tenant_owner',
-  decide: (input): TypeOutcome => ({
+export const ANY_TEAM: TypePolicy = typePolicy(
+  'any_team',
+  (input): TypeOutcome => ({
     tier: input.params.tier === 'auto_approve' ? 'auto_approve' : 'escalation',
     rule: 'any_team_rule',
     team: typeof input.params.team === 'string' ? input.params.team : 'it',
   }),
-};
+);
 
-export const ALWAYS_BLOCKED: TypePolicy = {
-  type: 'always_blocked',
-  fallback: 'tenant_owner',
-  decide: (): TypeOutcome => ({ tier: 'blocked', rule: 'never_allowed' }),
-};
+export const ALWAYS_BLOCKED: TypePolicy = typePolicy(
+  'always_blocked',
+  (): TypeOutcome => ({ tier: 'blocked', rule: 'never_allowed' }),
+);
 
 export const FIXTURE_POLICIES: readonly TypePolicy[] = [
   FINANCE_ACCESS,
@@ -132,6 +135,46 @@ export const FIXTURE_POLICIES: readonly TypePolicy[] = [
 ];
 
 export const REGISTRY: Registry = createRegistry(FIXTURE_POLICIES);
+
+// Two type policies that keep state, on purpose, for the "no memory between
+// calls" tests. Both escalate to finance on their first call and block on
+// every later one.
+
+// Keeps its count on the decider. Harmless as long as the registry builds a
+// fresh decider for every call: every call is that decider's first.
+export const COUNTS_ON_ITS_DECIDER: TypePolicy = {
+  type: 'counts_on_its_decider',
+  fallback: 'tenant_owner',
+  create: (): TypeDecider => {
+    const seen = { calls: 0 };
+    return {
+      decide: (): TypeOutcome => {
+        seen.calls += 1;
+        return seen.calls === 1
+          ? { tier: 'escalation', rule: 'first_call', team: 'finance' }
+          : { tier: 'blocked', rule: 'later_call' };
+      },
+    };
+  },
+};
+
+// Keeps its count outside create, where a fresh decider does not reset it.
+// This is the kind of policy that must never be written; P8 catches it.
+export function countsAcrossCalls(): TypePolicy {
+  const seen = { calls: 0 };
+  return {
+    type: 'counts_across_calls',
+    fallback: 'tenant_owner',
+    create: (): TypeDecider => ({
+      decide: (): TypeOutcome => {
+        seen.calls += 1;
+        return seen.calls === 1
+          ? { tier: 'escalation', rule: 'first_call', team: 'finance' }
+          : { tier: 'blocked', rule: 'later_call' };
+      },
+    }),
+  };
+}
 
 export const NOT_PAUSED = { auto_approvals_paused: false };
 export const PAUSED = { auto_approvals_paused: true };
@@ -153,6 +196,30 @@ export function evaluate(
   state: unknown = NOT_PAUSED,
 ): PolicyResult {
   return REGISTRY.evaluate(request(changes), facts(data), state);
+}
+
+// "No memory between calls" (P8), as a check a test can run on any
+// registry: the first request is evaluated, then the others, then the first
+// again. Both answers for the first request must be identical, and so must
+// both answers to "may this person decide it". A tripwire, not proof: it
+// only sees state that changes an answer within these calls.
+export function checkNoMemory(
+  registry: Registry,
+  given: Facts,
+  first: Request,
+  others: readonly Request[],
+  deciders: readonly string[],
+): void {
+  const ask = (): unknown[] => [
+    registry.evaluate(first, given, NOT_PAUSED),
+    ...deciders.map((id) => registry.mayDecide(first, { kind: 'person', id }, given)),
+  ];
+  const before = ask();
+  for (const other of others) {
+    registry.evaluate(other, given, NOT_PAUSED);
+    for (const id of deciders) registry.mayDecide(other, { kind: 'person', id }, given);
+  }
+  assert.deepEqual(ask(), before);
 }
 
 export interface TypeSample {
@@ -205,6 +272,10 @@ export function checkBaseRules(
     assert.equal(delegated.tier, 'blocked', `${type}: delegation`);
     assert.equal(delegated.rule, 'blocked_person_on_behalf_of', `${type}: delegation`);
 
+    // A request that is not the validator's shape is blocked.
+    const malformed = registry.evaluate({ ...asked, params: { when: 1.5 } }, given, NOT_PAUSED);
+    assert.equal(malformed.rule, 'blocked_invalid_request', `${type}: malformed`);
+
     // Paused, or a state that can't be read: nothing is auto-approved.
     for (const state of [{ auto_approvals_paused: true }, undefined, {}]) {
       const paused = registry.evaluate(asked, given, state);
@@ -217,6 +288,14 @@ export function checkBaseRules(
       result,
       `${type}: reason`,
     );
+
+    // No memory: the same request gets the same answer after other calls.
+    const others = [
+      { ...asked, requester: { kind: 'person' as const, id: 'nobody-knows-this-id' } },
+      { ...asked, reason: 'another reason' },
+      { ...asked, on_behalf_of: requester },
+    ];
+    checkNoMemory(registry, given, asked, others, [requester]);
     checked += 1;
   }
   return checked;

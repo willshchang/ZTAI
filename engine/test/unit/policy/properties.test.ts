@@ -15,7 +15,8 @@ import type { AgentFact, PersonFact } from '../../../src/directory/types.ts';
 import { combine } from '../../../src/policy/combine.ts';
 import type { Facts, Outcome, PolicyResult, Tier } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
-import { REGISTRY, looseDirectory } from './fixtures.ts';
+import { createRegistry } from '../../../src/policy/registry.ts';
+import { REGISTRY, countsAcrossCalls, looseDirectory } from './fixtures.ts';
 import type { LooseData } from './fixtures.ts';
 
 const RUNS = { numRuns: 500 };
@@ -123,6 +124,7 @@ function outcomeOf(result: PolicyResult): Omit<PolicyResult, 'removals'> {
   return {
     tier: result.tier,
     rule: result.rule,
+    notice: result.notice,
     fired: result.fired,
     route: result.route,
     team: result.team,
@@ -269,6 +271,60 @@ test('P7: while paused, or with a state that can not be read, nothing is auto-ap
       },
     ),
     RUNS,
+  );
+});
+
+// A tripwire, not proof: it catches state that changes an answer within
+// the calls it makes, and nothing else.
+test('P8: no memory, the same request gets the same answer after any other requests', () => {
+  fc.assert(
+    fc.property(
+      dataArbitrary,
+      requestArbitrary,
+      fc.array(requestArbitrary, { maxLength: 8 }),
+      stateArbitrary,
+      (data, first, others, state) => {
+        const facts = factsOf(data);
+        const ask = (): unknown[] => [
+          REGISTRY.evaluate(first, facts, state),
+          ...ANY_ID.map((id) => REGISTRY.mayDecide(first, { kind: 'person', id }, facts)),
+        ];
+        const before = ask();
+        for (const other of others) {
+          REGISTRY.evaluate(other, facts, state);
+          for (const id of ANY_ID) REGISTRY.mayDecide(other, { kind: 'person', id }, facts);
+        }
+        assert.deepEqual(ask(), before);
+      },
+    ),
+    RUNS,
+  );
+});
+
+test('P8 catches a type policy that keeps state between calls', () => {
+  const registry = createRegistry([countsAcrossCalls()]);
+  const facts = factsOf({
+    people: [{ id: 'id-a', roles: [], pending_cap: 3 }, { id: 'id-b', roles: [], pending_cap: 3 }],
+    teams: { finance: ['id-b'] },
+  });
+  const first: Request = {
+    requester: { kind: 'person', id: 'id-a' },
+    type: 'counts_across_calls',
+    action: 'add_group_member',
+    params: {},
+    reason: 'r',
+  };
+  assert.throws(
+    () =>
+      fc.assert(
+        fc.property(fc.array(fc.constant(first), { maxLength: 3 }), (others) => {
+          const before = registry.evaluate(first, facts, { auto_approvals_paused: false });
+          for (const other of others) registry.evaluate(other, facts, { auto_approvals_paused: false });
+          assert.deepEqual(registry.evaluate(first, facts, { auto_approvals_paused: false }), before);
+        }),
+        { numRuns: 20 },
+      ),
+    /Property failed/,
   );
 });
 
