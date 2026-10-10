@@ -410,6 +410,18 @@ single-tenant.
   that decided, so an auto-approval reads as `policy:<rule>@<commit>`.
 - Rules every type inherits: no self-approval, no approving your own agent,
   Blocked always wins, unknown requesters are blocked, pending caps apply.
+- Who may decide comes from the team that owns the resource, never from the
+  requester's role or team. The requester, the "on behalf of" person, the
+  owner of a requesting agent and the person a request gives access to are
+  taken off that list, and each removal is recorded with its reason.
+- If nobody on the owning team is left, the request escalates to the type's
+  fallback decider (Mark 1: the people who hold the tenant Owner role), with
+  the same people taken off. If nobody is left there either, it is Blocked.
+  This holds for an auto-approval too, so there is always a person who can
+  revoke it.
+- No delegation in Mark 1. A person can't send a request on behalf of
+  someone else. An agent may name only its own owner, and that grants
+  nothing: an agent's allowed types and pending cap are its own.
 - Each rule ships with tests and a mutation sweep.
 
 ## B6. Decision record
@@ -468,6 +480,7 @@ M0, before code, and updated with every feature.
 | Approved and actual result don't match | Read-back after execution, compared with what was approved, flagged | Mark 1 |
 | Silent auto-approvals | Every one announced; Revoke with no time window | Mark 1 |
 | Agent impersonation | Each agent signs in with its own identity; unknown agents blocked | Mark 1 |
+| A requester claims to act for someone else | No delegation: a person's request with "on behalf of" set is Blocked; an agent may name only its own owner, and that grants nothing | Mark 1 |
 | Misuse of the kill switch (the wrong person, a stolen session or an agent flips it, or a change goes unnoticed) | `/admin/kill-switch` is for Owner and Security only, people only, with a reason; every change and every refused attempt is recorded | Mark 1 |
 | Friction reports misused (flooding, or text meant to steer a person or a model) | Structured fields, size and per-identity caps; the text is never read by policy or part of a fingerprint; filing never grants | Mark 1 |
 | A spoofed request from another system | Signed webhooks with a replay window | Later, with Slack |
@@ -713,6 +726,13 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 10, 2026: base policy rules (M1 PR 3).** B5 now says where the
+  list of deciders comes from (the team that owns the resource, never the
+  requester's role), who is taken off it (the requester, the "on behalf of"
+  person, an agent's owner and the person who receives the access), what
+  happens when nobody is left (the tenant Owner as fallback, then Blocked),
+  and that Mark 1 has no delegation. One row added to B8: a requester who
+  claims to act for someone else.
 - **October 4, 2026: M1 plan accepted.** M1 is the engine core (policy,
   lifecycle, record); the API and sign-in become M1b (B1). Friction reports
   added to the engine core (B2, B3, ADR 0007). Three tables added to B3.

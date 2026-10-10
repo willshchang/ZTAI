@@ -323,4 +323,20 @@ Also set at acceptance: if the fast-check smoke property doesn't run under `node
 
 ## Drift from the plan
 
-Kept current as the build goes. Empty at the start.
+Kept current as the build goes.
+
+- **fast-check runs.** The smoke property ran under `node --test` on Node 24.21.0 with type stripping: 200 runs, and a false property threw an error that names its seed. Installed version: 4.10.2. The `numRuns` option works as expected. The property tests run 500 cases each, not 200.
+- **One more source file: `policy/names.ts`.** It holds the name rule and the id rule. The plan said to reuse them from `request/validate.ts`, but they are not exported there, and importing the validator would take the policy folder outside itself. So the two patterns are written again in `names.ts`, with a comment that says where they come from. If one changes, the other must too; nothing checks that yet.
+- **The static directory refuses one more thing.** An agent whose owner is not a known person is refused when the directory is built, next to an owner that is an agent. Policy still checks both itself, and the tests for that use a second, unchecked directory in `fixtures.ts`, because the static one can't hold such data.
+- **`mayDecide` answers `decider_is_agent` before `decider_unknown`.** The plan listed them the other way round. An agent's id is never a person's, so with the plan's order an agent sent as a person would read "unknown" and never "agents never decide".
+- **Every reason is listed.** A person removed for two reasons (the `on_behalf_of` person who is also the agent's owner) gets two entries in `removals`, one per reason. `mayDecide` answers with the first.
+- **The result has two more fields than the plan's list:** `team` (the owning team the type named, or null) and `fired` (every rule that fired, in order). `rule` is the one that set the tier.
+- **Two more rule names, both in `combine`:** `blocked_no_outcome` for an empty list and `blocked_unknown_tier` for a tier it can't rank.
+- **A blocked type answer needs no team.** A team is required for the other two tiers. If a blocked answer does name a team, nobody is entitled and nobody may decide (found by the sweep).
+- **Inherited values are not read.** The registry reads `auto_approvals_paused` and `loadPolicyCommit` reads `ZTAI_POLICY_COMMIT` only as the object's own property. A value that is only inherited counts as missing.
+- **Property P5 leaves the removal list out of the comparison.** A requester who holds the Owner role is listed as removed from the fallback; one who doesn't was never on that list. Tier, rule, route, team, entitled set, fired rules and friction flags must all be identical.
+- **Two more properties ride along:** the entitled set is sorted with no repeats and is empty exactly when the result is blocked (in P6); paused is never less strict than not paused and never changes who is entitled (in P7). One more test checks that the generators reach every tier, both routes and the main rule names, so a property can't pass by only ever seeing blocked requests.
+- **The purity scan also checks where a relative import goes.** An import that leaves `policy/` and `directory/` must be `import type`. It scans comments too, so those two folders avoid the banned words even in prose.
+- **Tests are grouped by decision, not numbered 1 to 43.** Every case in the plan's list has a test; some share one. `fixtures.ts` sits in the test folder, so `node --test` loads it as a file with no tests in it.
+- **The sweep grew from 41 lines to 109 mutations, and all 109 fail a test.** It was run by a small script kept in the scratchpad: one text change at a time, the engine tests, then the file restored from the scratchpad copy. The first run had 106 failing a test. Three survived and one was caught only by the property tests, so four fixed tests were added: a requester who holds a role is still removed from their own team; an owner whose id is also an agent is not an owner; nobody may decide a request its type blocks even when the type names a team; a function that carries the right fields is not a type answer.
+- **Docs, beyond the plan:** proposal B8 gets a row for threat E13 next to the B5 lines; the threat model's terms table gains "Subject" and "Fallback decider"; E8 is also mapped to LLM01, since free text steering policy is a prompt injection path.
