@@ -189,6 +189,34 @@ test('a getter on the request itself is never run', () => {
   assert.equal(ran, 0);
 });
 
+test('a request built as a Proxy is refused and never throws', () => {
+  const trap = (): never => {
+    throw new Error('thrown from inside a proxy');
+  };
+  const handler = { getOwnPropertyDescriptor: trap, get: trap, ownKeys: trap, getPrototypeOf: trap };
+  const revoked = Proxy.revocable({ ...request() }, {});
+  revoked.revoke();
+  const revokedParams = Proxy.revocable({ group: 'g' }, {});
+  revokedParams.revoke();
+  const asked: readonly unknown[] = [
+    new Proxy({ ...request() }, handler),
+    revoked.proxy,
+    { ...request(), params: new Proxy({ group: 'g' }, handler) },
+    { ...request(), params: revokedParams.proxy },
+    { ...request(), params: { group: 'g', inner: new Proxy({}, handler) } },
+    { ...request(), requester: new Proxy({ kind: 'person', id: 'p-intern' }, handler) },
+  ];
+  for (const one of asked) invalid(one);
+  // The same for a decider and for the engine state.
+  const decider = Proxy.revocable({ kind: 'person', id: 'p-fin-1' }, {});
+  decider.revoke();
+  assert.equal(REGISTRY.mayDecide(request(), decider.proxy, facts()).allowed, false);
+  const state = Proxy.revocable({ auto_approvals_paused: false }, {});
+  state.revoke();
+  const paused = REGISTRY.evaluate(request({ type: 'standard_access' }), facts(), state.proxy);
+  assert.equal(paused.rule, 'escalated_auto_approvals_paused');
+});
+
 test('fields that are only inherited do not count', () => {
   invalid(Object.create(request()));
 });
@@ -245,6 +273,9 @@ test('a decider that is not the expected shape is refused, never a throw', () =>
     {},
     { kind: 'person' },
     { kind: 'person', id: 7 },
+    { kind: 'person', id: '' },
+    { kind: 'person', id: 'p fin 1' },
+    { kind: 'person', id: 'p-fin-1\n' },
     { id: 'p-fin-1' },
     { kind: 'person', get id() { return 'p-fin-1'; } },
     { id: 'p-fin-1', get kind() { return 'person'; } },
@@ -253,5 +284,31 @@ test('a decider that is not the expected shape is refused, never a throw', () =>
     const result = REGISTRY.mayDecide(request(), decider, facts());
     assert.equal(result.allowed, false);
     if (!result.allowed) assert.equal(result.message, "You can't decide this request");
+  }
+});
+
+test('a decider id that is not the shape of an id never reaches the directory', () => {
+  const asked: string[] = [];
+  const real = facts().directory;
+  const watching = {
+    directory: {
+      ...real,
+      person: (id: string) => {
+        asked.push(id);
+        return real.person(id);
+      },
+      agent: (id: string) => {
+        asked.push(id);
+        return real.agent(id);
+      },
+    },
+  };
+  for (const id of ['', 'p fin 1', 'p-fin-1\n', 'x'.repeat(256)]) {
+    assert.deepEqual(REGISTRY.mayDecide(request(), { kind: 'person', id }, watching), {
+      allowed: false,
+      code: 'decider_unknown',
+      message: "You can't decide this request",
+    });
+    assert.equal(asked.includes(id), false);
   }
 });

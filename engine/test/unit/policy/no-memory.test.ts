@@ -81,6 +81,15 @@ test('the check catches a policy that keeps state outside its decider', () => {
   const second = again.evaluate(asked, facts(), NOT_PAUSED);
   assert.equal(first.rule, 'first_call');
   assert.equal(second.rule, 'later_call');
+  // And in mayDecide: allowed once, then refused, for the same question.
+  const third = createRegistry([countsAcrossCalls()]);
+  const decider = { kind: 'person', id: 'p-fin-1' } as const;
+  assert.equal(third.mayDecide(asked, decider, facts()).allowed, true);
+  assert.equal(third.mayDecide(asked, decider, facts()).allowed, false);
+  assert.throws(
+    () => checkNoMemory(createRegistry([countsAcrossCalls()]), facts(), asked, [], ['p-fin-1', 'p-fin-1']),
+    assert.AssertionError,
+  );
 });
 
 test('the check catches state that only shows up in mayDecide', () => {

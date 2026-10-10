@@ -14,7 +14,7 @@
 //
 // Everything in this file is a pure function of its arguments.
 
-import { CanonicalError, canonicalize } from '../canonical/canonical.ts';
+import { canonicalize } from '../canonical/canonical.ts';
 import type { AgentFact, Directory, PersonFact } from '../directory/types.ts';
 import { combine, RULE_NO_OUTCOME, RULE_PAUSED, RULE_UNKNOWN_TIER } from './combine.ts';
 import { ID_PATTERN, NAME_PATTERN } from './names.ts';
@@ -150,19 +150,24 @@ interface Lookups {
 function lookupsOf(facts: Facts): Lookups {
   const attempt = <T>(step: FactsStep, read: () => T, wellFormed: (value: T) => boolean): T => {
     let value: T;
+    let shaped: boolean;
     try {
       value = read();
+      // Checking the answer can fail too (an answer that throws when it is
+      // looked at), so it sits inside the same guard.
+      shaped = wellFormed(value);
     } catch (cause) {
       throw new PolicyFactsError(step, cause);
     }
     // An answer of the wrong shape is a failed lookup too.
-    if (!wellFormed(value)) {
+    if (!shaped) {
       throw new PolicyFactsError(step, new TypeError('the directory answer has the wrong shape'));
     }
     return value;
   };
   const isFact = (value: unknown): boolean =>
-    value === undefined || (typeof value === 'object' && value !== null);
+    value === undefined ||
+    (typeof value === 'object' && value !== null && !Array.isArray(value));
   const isIds = (value: unknown): boolean =>
     Array.isArray(value) && value.every((id) => typeof id === 'string');
   return {
@@ -190,7 +195,13 @@ const REFUSED: unique symbol = Symbol('refused');
 // a missing property gives undefined.
 function ownData(holder: unknown, key: string): unknown {
   if (typeof holder !== 'object' || holder === null) return REFUSED;
-  const property = Object.getOwnPropertyDescriptor(holder, key);
+  let property: PropertyDescriptor | undefined;
+  try {
+    property = Object.getOwnPropertyDescriptor(holder, key);
+  } catch {
+    // Only a Proxy can throw here. It is refused like a getter.
+    return REFUSED;
+  }
   if (property === undefined) return undefined;
   return 'value' in property ? property.value : REFUSED;
 }
@@ -213,7 +224,19 @@ function deepFreeze<T>(value: T): T {
 // write one way only (a float, undefined, a function, an object that is
 // not plain) and converts nothing (ADR 0006). The copy is frozen, so a type
 // policy can't change the request it is judging.
+//
+// Anything that goes wrong while reading counts as "not the shape": a
+// request built as a Proxy can throw from inside, and that is refused like
+// the rest instead of escaping.
 export function toPolicyInput(request: unknown): PolicyInput | undefined {
+  try {
+    return pickPolicyInput(request);
+  } catch {
+    return undefined;
+  }
+}
+
+function pickPolicyInput(request: unknown): PolicyInput | undefined {
   const requester = ownData(request, 'requester');
   const kind = ownData(requester, 'kind');
   const id = ownData(requester, 'id');
@@ -230,13 +253,9 @@ export function toPolicyInput(request: unknown): PolicyInput | undefined {
   ) {
     return undefined;
   }
-  let params: unknown;
-  try {
-    params = JSON.parse(canonicalize(ownData(request, 'params')));
-  } catch (error) {
-    if (!(error instanceof CanonicalError)) throw error;
-    return undefined;
-  }
+  // canonicalize throws on anything it refuses; toPolicyInput turns that
+  // into "not the shape".
+  const params: unknown = JSON.parse(canonicalize(ownData(request, 'params')));
   if (typeof params !== 'object' || params === null || Array.isArray(params)) {
     return undefined;
   }
@@ -380,11 +399,12 @@ function consider(
   if (findings.outcomes.length > 0 || policy === undefined) {
     return { findings, typeOutcome: undefined, failed: false };
   }
-  let answer: unknown;
+  let typeOutcome: TypeOutcome | undefined;
   try {
     // A fresh decider for this one call, dropped when the call ends, so a
-    // type policy has no memory between requests.
-    answer = policy.create().decide(input, viewFor(lookups));
+    // type policy has no memory between requests. Reading its answer is
+    // inside the guard as well: an answer can throw when it is looked at.
+    typeOutcome = readTypeOutcome(policy.create().decide(input, viewFor(lookups)));
   } catch (error) {
     // A directory failure is not the type policy's fault: it goes up as it
     // is. Anything else is a broken type policy. It never grants and never
@@ -394,9 +414,11 @@ function consider(
     findings.friction.push({ blocked_on: 'other', code: 'type_policy_error' });
     return { findings, typeOutcome: undefined, failed: true };
   }
-  const typeOutcome = readTypeOutcome(answer);
   if (typeOutcome === undefined) {
+    // An answer that can't be read is a fault in the type policy too, so it
+    // is flagged: the requester's notice says it has been reported.
     findings.outcomes.push({ tier: 'blocked', rule: RULES.invalid_type_outcome });
+    findings.friction.push({ blocked_on: 'other', code: 'invalid_type_outcome' });
     return { findings, typeOutcome: undefined, failed: false };
   }
   findings.outcomes.push({ tier: typeOutcome.tier, rule: typeOutcome.rule });
@@ -645,7 +667,10 @@ export function mayDecideWithBase(
   if (input === undefined) return refuse('not_entitled');
   const deciderId = ownData(decider, 'id');
   if (ownData(decider, 'kind') !== 'person') return refuse('decider_is_agent');
-  if (typeof deciderId !== 'string') return refuse('decider_unknown');
+  // An id that is not the shape of an id is never sent to the directory.
+  if (typeof deciderId !== 'string' || !ID_PATTERN.test(deciderId)) {
+    return refuse('decider_unknown');
+  }
 
   const lookups = lookupsOf(facts);
   const { findings, typeOutcome, failed } = consider(policy, input, lookups);

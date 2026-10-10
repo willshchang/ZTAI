@@ -121,6 +121,9 @@ test('a type policy answer that can not be read is blocked', () => {
     assert.equal(result.tier, 'blocked', JSON.stringify(answer));
     assert.equal(result.rule, 'blocked_invalid_type_outcome', JSON.stringify(answer));
     assert.deepEqual(result.entitled, []);
+    // The notice says "It has been reported", so it must be flagged.
+    assert.match(result.notice, /It has been reported\.$/);
+    assert.deepEqual(result.friction, [{ blocked_on: 'other', code: 'invalid_type_outcome' }]);
     assert.equal(
       registry.mayDecide(request({ type: 'odd' }), { kind: 'person', id: 'p-fin-1' }, facts()).allowed,
       false,

@@ -10,6 +10,7 @@ export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
 // An id: 1 to 255 printable ASCII characters with no spaces (threat model
 // P12). Ids are compared as exact strings and never changed first: no
-// lowercasing, no trimming. From M1b the one stable form is the token's
-// tid plus oid.
+// lowercasing, no trimming. To the engine an id is an opaque string: it
+// never reads meaning from one. What an id is built from (from M1b, the
+// token's tid plus oid) is known only to the Entra adapter.
 export const ID_PATTERN = /^[\x21-\x7E]{1,255}$/;

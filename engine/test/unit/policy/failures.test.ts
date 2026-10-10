@@ -85,6 +85,22 @@ test('a type policy whose create throws, or hands out no decider, is blocked', (
   }
 });
 
+test('an answer that throws when it is read never escapes either', () => {
+  const trap = (): never => {
+    throw new Error('thrown while the answer was read');
+  };
+  const answers: readonly unknown[] = [
+    { get tier() { return trap(); }, rule: 'some_rule', team: 'finance' },
+    { tier: 'auto_approve', get rule() { return trap(); }, team: 'finance' },
+    { tier: 'auto_approve', rule: 'some_rule', get team() { return trap(); } },
+    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', get subjects() { return trap(); } },
+    new Proxy({}, { get: trap }),
+  ];
+  for (const answer of answers) {
+    broken(typePolicy('odd_answer', () => answer as TypeOutcome));
+  }
+});
+
 test('a throw never grants: a policy that throws after deciding is still blocked', () => {
   const registry = createRegistry([
     typePolicy('auto_then_throws', (): TypeOutcome => {
@@ -215,6 +231,19 @@ test('a directory answer of the wrong shape is a failed lookup', () => {
   shape(() => REGISTRY.evaluate(request(), odd({ teamMembers: () => 'p-fin-1' }), NOT_PAUSED), 'owning_team_members');
   shape(() => REGISTRY.evaluate(request(), odd({ teamMembers: () => [7] }), NOT_PAUSED), 'owning_team_members');
   shape(() => REGISTRY.evaluate(request(), odd({ person: () => 'yes' }), NOT_PAUSED), 'requester_lookup');
+  shape(() => REGISTRY.evaluate(request(), odd({ person: () => [] }), NOT_PAUSED), 'requester_lookup');
+  // An answer that throws when it is looked at is a failed lookup as well,
+  // with what it threw as the cause.
+  const sour = {
+    id: 'a-jml',
+    get allowed_types(): string[] {
+      throw new TypeError('thrown while the answer was read');
+    },
+  };
+  shape(
+    () => REGISTRY.evaluate(request({ requester: AGENT }), odd({ agent: () => sour }), NOT_PAUSED),
+    'requester_lookup',
+  );
   shape(
     () => REGISTRY.evaluate(request({ requester: AGENT }), odd({ agent: () => ({ id: 'a-jml' }) }), NOT_PAUSED),
     'requester_lookup',

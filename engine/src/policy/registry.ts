@@ -32,8 +32,13 @@ export interface Registry {
 // getter, or a value that is only inherited, counts as missing.
 function ownValue(holder: unknown, key: string): unknown {
   if (typeof holder !== 'object' || holder === null) return undefined;
-  const property = Object.getOwnPropertyDescriptor(holder, key);
-  return property !== undefined && 'value' in property ? property.value : undefined;
+  try {
+    const property = Object.getOwnPropertyDescriptor(holder, key);
+    return property !== undefined && 'value' in property ? property.value : undefined;
+  } catch {
+    // Only a Proxy can throw here. It counts as missing.
+    return undefined;
+  }
 }
 
 export function createRegistry(policies: readonly TypePolicy[]): Registry {
