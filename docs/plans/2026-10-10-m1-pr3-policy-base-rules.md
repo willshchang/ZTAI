@@ -406,8 +406,32 @@ Also in this round:
 - **Sweep: 155 mutations, all 155 fail a test.** This replaces the count of 118 above. 37 are new, for the controls in this round. None is caught by a property test alone.
 - **Tests: 320**, up from 270.
 
+### After the verifier run on the review fixes
+
+One read-only verifier run. This time it ran the commands itself: typecheck and lint clean, `npm test` 320 pass, `npm run test:hooks` 91 pass, no line for `fixtures.ts`. It passed seven of the eight items and found two Important issues and seven nits. What changed:
+
+- **Important, fixed: an error thrown while reading a type policy's answer could escape.** The answer was read after the guard had closed, so an answer with a throwing getter got out as a raw error. Reading the answer is now inside the same guard, and a test covers an answer that throws on each field.
+- **Important, fixed: a notice said "It has been reported" where nothing was flagged.** A type answer that can't be read (`blocked_invalid_type_outcome`) now raises a friction flag, `other` with code `invalid_type_outcome`, and a test ties the notice text to the flag.
+- **A Proxy can't make policy throw.** A request, a decider or an engine state built as a Proxy (a revoked one, or one whose traps throw) is refused like any other odd shape. The limit that remains is below.
+- **A decider id that is not the shape of an id** is refused as `decider_unknown` and never sent to the directory.
+- **A directory answer that throws when it is looked at,** or a person or agent answer that is an array, is a failed lookup with its step.
+- **The comment in `policy/names.ts`** now says ids are opaque to the engine.
+- **A direct test** that a stateful type policy changes a `mayDecide` answer, next to the one for `evaluate`.
+- **Sweep: 162 mutations, all 162 fail a test.** This replaces the count of 155 above. **Tests: 323.**
+
+Not changed, and why:
+
+- **`-0` in `params` becomes `0`.** That is RFC 8785 and ADR 0006, the one conversion canonical JSON makes.
+- **An `async` type policy** would hand back a promise, which is read as an unreadable answer and blocked. The purity scan already fails on `async` and `await` in the policy folder.
+- **The sweep script and its output are not in the repo.** They live in the session's scratchpad, as in PR 2, and the full table is in the PR body. If Will wants the sweep to be rerunnable by a reviewer, the script can be committed under a tools folder; that is a new decision, so it is not done here.
+
+Also written down here because it was not in the plan: the registry's two functions now take `unknown` for the request and the decider; a getter on the state's `auto_approvals_paused` counts as missing, so it reads as paused; the scan's one exception covers an import of `canonical/canonical.ts` from `directory/` as well as from `policy/`.
+
 Known limits after this round:
 
-- **A request built as a Proxy** can still run code when it is inspected. The engine only builds requests with the validator, which returns plain copies.
+- **A request built as a Proxy** can still run its own trap code when it is inspected, even though it can no longer make policy throw or pass. The engine only builds requests with the validator, which returns plain copies.
+- **Policy checks the shape of the fields it reads, not everything the validator checks.** Extra fields are ignored, the reason is not read, and the validator's rules on hidden characters and reserved keys inside `params` are not repeated. Requests reach policy through the validator.
+- **The narrowed `process` rule** misses `const p = process`, a destructure, `process?.env` and a `.env` on the next line.
+- **`PolicyFactsError.cause` is the directory's own error and may hold an id.** The message never does. PR 8 must not log the cause blindly (noted in the M1 plan).
 - **State kept outside a decider** is caught by tripwires only (item 5).
 - **A type policy file can be imported and called directly** (PR 4 note, unchanged).

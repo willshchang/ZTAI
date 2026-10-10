@@ -238,7 +238,7 @@ Recorded here as the build goes, per `docs/plans/README.md`.
 - **For PR 4: subjects and P5.** Every real request type lists each person its `params` name as a subject, with a test per type. Property P5 (the requester's role never changes the outcome) runs over the real registry, not only fixtures.
 - **For PR 8: the pending cap count runs under a lock.** Two requests from the same identity that arrive together must not both pass the cap. The count runs under a per-identity lock inside the intake transaction (a transaction-level advisory lock keyed on tenant and requester, taken before the count), and has a test that sends two at once.
 - **For PR 8 and M1b: when the directory fails.** Policy lets one error out, `PolicyFactsError`, with the step that failed (requester lookup, agent owner lookup, on behalf of lookup, type policy lookup, owning team members, fallback members, decider lookup) and the original error as its cause. What the callers do with it:
-  - Every failure is logged with its step and a reference id.
+  - Every failure is logged with its step and a reference id. The error's `cause` is the directory's own error and may hold an id or a token, so it is not logged as it stands.
   - One cap (failures per time window, or how long the outage has lasted) raises a single friction report and a single alert, not one per request.
   - Optional: a circuit breaker after the cap, so the engine stops calling a directory that is down.
   - The requester sees only "temporarily unavailable, try again" plus the reference id, never the step.
