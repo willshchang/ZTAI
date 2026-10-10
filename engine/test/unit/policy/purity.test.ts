@@ -36,8 +36,11 @@ const BANNED: readonly (readonly [string, RegExp])[] = [
   ['import(', /\bimport\s*\(/],
 ];
 
-const IMPORT_FROM = /^\s*(import|export)\b(.*)\bfrom\s*['"]([^'"]+)['"]/;
-const BARE_IMPORT = /^\s*import\s*['"]([^'"]+)['"]/;
+// Matched against the whole file, not line by line, so an import wrapped
+// over several lines is seen. Group 1 is what sits between the keyword and
+// "from"; group 2 is the path.
+const IMPORT_FROM = /^[ \t]*(?:import|export)\b([^'";]*?)\bfrom\s*['"]([^'"]+)['"]/gm;
+const BARE_IMPORT = /^[ \t]*import\s*()['"]([^'"]+)['"]/gm;
 
 // Returns "file:line word" for each finding, sorted.
 function scan(src: string, folders: readonly string[]): string[] {
@@ -49,27 +52,28 @@ function scan(src: string, folders: readonly string[]): string[] {
       if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
       const file = join(entry.parentPath, entry.name);
       const name = relative(src, file).replaceAll('\\', '/');
-      readFileSync(file, 'utf8')
-        .split('\n')
-        .forEach((line, index) => {
-          const where = `${name}:${index + 1}`;
-          for (const [word, pattern] of BANNED) {
-            if (pattern.test(line)) found.push(`${where} ${word}`);
-          }
-          const from = IMPORT_FROM.exec(line);
-          const bare = BARE_IMPORT.exec(line);
-          const target = from?.[3] ?? bare?.[1];
-          if (target === undefined) return;
-          if (!target.startsWith('./') && !target.startsWith('../')) {
-            found.push(`${where} outside import`);
-            return;
-          }
-          const inside = pure.some((prefix) =>
-            resolve(dirname(file), target).startsWith(prefix),
-          );
-          const typeOnly = from !== null && /^\s+type\b/.test(from[2] ?? '');
-          if (!inside && !typeOnly) found.push(`${where} import leaves the pure folders`);
-        });
+      const text = readFileSync(file, 'utf8');
+      text.split('\n').forEach((line, index) => {
+        for (const [word, pattern] of BANNED) {
+          if (pattern.test(line)) found.push(`${name}:${index + 1} ${word}`);
+        }
+      });
+      const imports = [...text.matchAll(IMPORT_FROM), ...text.matchAll(BARE_IMPORT)];
+      for (const match of imports) {
+        // The line the statement starts on.
+        const where = `${name}:${text.slice(0, match.index).split('\n').length}`;
+        const between = match[1] ?? '';
+        const target = match[2] ?? '';
+        if (!target.startsWith('./') && !target.startsWith('../')) {
+          found.push(`${where} outside import`);
+          continue;
+        }
+        const inside = pure.some((prefix) =>
+          resolve(dirname(file), target).startsWith(prefix),
+        );
+        const typeOnly = /^\s+type\b/.test(between);
+        if (!inside && !typeOnly) found.push(`${where} import leaves the pure folders`);
+      }
     }
   }
   return found.sort();
@@ -119,6 +123,23 @@ test('the scan catches each banned word, an outside import and a leaving import'
       "export { x } from '../other/thing.ts';",
     ];
     writeFileSync(join(root, 'policy', 'bad.ts'), `${lines.join('\n')}\n`);
+    // Imports wrapped over several lines, the way a formatter leaves them.
+    const wrapped = [
+      'import {',
+      '  readFileSync,',
+      "} from 'node:fs';",
+      'import {',
+      '  pool,',
+      "} from '../other/thing.ts';",
+      'import type {',
+      '  Thing,',
+      "} from '../other/thing.ts';",
+      'export {',
+      '  again,',
+      '}',
+      "  from 'pg';",
+    ];
+    writeFileSync(join(root, 'policy', 'wrapped.ts'), `${wrapped.join('\n')}\n`);
     writeFileSync(join(root, 'policy', 'deep', 'bad.ts'), '// uses Date in a comment\n');
     writeFileSync(join(root, 'directory', 'bad.ts'), 'const z = Date.now();\n');
     writeFileSync(join(root, 'other', 'free.ts'), 'const z = Date.now();\n');
@@ -148,6 +169,9 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'policy/bad.ts:8 eval',
       'policy/bad.ts:9 new Function',
       'policy/deep/bad.ts:1 Date',
+      'policy/wrapped.ts:1 outside import',
+      'policy/wrapped.ts:10 outside import',
+      'policy/wrapped.ts:4 import leaves the pure folders',
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -170,6 +194,13 @@ test('ordinary words and allowed imports do not trip it', () => {
       "import { NAME_PATTERN } from '../policy/names.ts';",
       "import type { Directory } from '../directory/types.ts';",
       "export type { Outcome } from './types.ts';",
+      "export const text = 'from here on';",
+      'import type {',
+      '  Request,',
+      "} from '../request/types.ts';",
+      'import {',
+      '  combine,',
+      "} from './combine.ts';",
     ];
     writeFileSync(join(root, 'directory', 'good.ts'), `${lines.join('\n')}\n`);
     writeFileSync(join(root, 'policy', 'good.ts'), "import { x } from '../directory/good.ts';\n");

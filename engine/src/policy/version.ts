@@ -36,9 +36,11 @@ export function parsePolicyCommit(value: unknown): string {
 export function loadPolicyCommit(
   variables: Readonly<Record<string, string | undefined>>,
 ): string {
-  const value: unknown = Object.hasOwn(variables, POLICY_COMMIT_VARIABLE)
-    ? variables[POLICY_COMMIT_VARIABLE]
-    : undefined;
+  const readable = typeof variables === 'object' && variables !== null;
+  const value: unknown =
+    readable && Object.hasOwn(variables, POLICY_COMMIT_VARIABLE)
+      ? variables[POLICY_COMMIT_VARIABLE]
+      : undefined;
   return parsePolicyCommit(value);
 }
 

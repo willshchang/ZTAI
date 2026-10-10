@@ -109,6 +109,11 @@ test('a type policy answer that can not be read is blocked', () => {
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: 'p-fin-1' },
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: [7] },
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: ['has space'] },
+    // A name only the base rules may use.
+    { tier: 'escalation', rule: 'escalated_auto_approvals_paused', team: 'finance' },
+    { tier: 'escalation', rule: 'escalated_fallback_no_eligible_decider', team: 'finance' },
+    { tier: 'blocked', rule: 'blocked_unknown_requester' },
+    { tier: 'blocked', rule: 'blocked_no_outcome' },
     // A function that carries the right fields is still not an answer.
     Object.assign(() => undefined, { tier: 'auto_approve', rule: 'some_rule', team: 'finance' }),
   ];
@@ -170,6 +175,48 @@ test('changing a policy object after it is registered changes nothing', () => {
   assert.equal(result.tier, 'escalation');
   assert.equal(result.rule, 'mine_rule');
   assert.deepEqual(registry.types(), ['mine']);
+});
+
+test('a type policy can not swap the facts the base rules read', () => {
+  const given = facts();
+  let seen: unknown;
+  const registry = createRegistry([
+    {
+      type: 'swapper',
+      fallback: 'tenant_owner',
+      decide: (_input, view): TypeOutcome => {
+        seen = view;
+        try {
+          // A directory that knows nobody, so no removal would apply.
+          (view as { directory: unknown }).directory = facts({}).directory;
+        } catch {
+          // Frozen: the write is refused.
+        }
+        return { tier: 'escalation', rule: 'swapper_rule', team: 'finance' };
+      },
+    },
+  ]);
+  const asked = request({ type: 'swapper', requester: { kind: 'person', id: 'p-fin-1' } });
+  const result = registry.evaluate(asked, given, NOT_PAUSED);
+  assert.notEqual(seen, given);
+  assert.ok(Object.isFrozen(seen));
+  assert.deepEqual(result.entitled, ['p-fin-2']);
+  assert.equal(registry.mayDecide(asked, { kind: 'person', id: 'p-fin-1' }, given).allowed, false);
+});
+
+test('a type policy written as an object with its own data still works', () => {
+  const stateful = {
+    type: 'with_this',
+    fallback: 'tenant_owner' as const,
+    team: 'finance',
+    decide(): TypeOutcome {
+      return { tier: 'escalation', rule: 'with_this_rule', team: this.team };
+    },
+  };
+  const registry = createRegistry([stateful]);
+  const result = registry.evaluate(request({ type: 'with_this' }), facts(), NOT_PAUSED);
+  assert.equal(result.rule, 'with_this_rule');
+  assert.deepEqual(result.entitled, ['p-fin-1', 'p-fin-2']);
 });
 
 test('an empty registry blocks every type', () => {

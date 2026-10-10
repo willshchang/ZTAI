@@ -56,6 +56,8 @@ test('decider_unknown: someone the directory does not know', () => {
   refusedWith(mayDecide('P-FIN-1'), 'decider_unknown', message);
   refusedWith(mayDecide('constructor'), 'decider_unknown', message);
   refusedWith(mayDecide('__proto__'), 'decider_unknown', message);
+  refusedWith(mayDecide('toString'), 'decider_unknown', message);
+  refusedWith(mayDecide('hasOwnProperty'), 'decider_unknown', message);
 });
 
 test('decider_is_agent: agents never decide', () => {

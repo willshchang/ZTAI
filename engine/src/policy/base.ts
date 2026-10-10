@@ -16,7 +16,7 @@
 
 import type { AgentFact } from '../directory/types.ts';
 import type { Request } from '../request/types.ts';
-import { combine, RULE_PAUSED } from './combine.ts';
+import { combine, RULE_NO_OUTCOME, RULE_PAUSED, RULE_UNKNOWN_TIER } from './combine.ts';
 import { ID_PATTERN, NAME_PATTERN } from './names.ts';
 import type {
   Decider,
@@ -50,6 +50,13 @@ export const RULES = {
   paused: RULE_PAUSED,
 } as const;
 
+// The names only the base rules may use.
+const RESERVED_RULES: ReadonlySet<string> = new Set([
+  ...Object.values(RULES),
+  RULE_NO_OUTCOME,
+  RULE_UNKNOWN_TIER,
+]);
+
 const TIERS: readonly string[] = ['auto_approve', 'escalation', 'blocked'];
 
 type BarrierCode = Exclude<MayDecideCode, 'not_entitled'>;
@@ -74,8 +81,17 @@ const MESSAGES: Readonly<Record<MayDecideCode, string>> = {
   not_entitled: 'You are not entitled to decide this request',
 };
 
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const inner of Object.values(value)) deepFreeze(inner);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 // Picks the fields policy may see, one by one, into a new object. The
-// reason is not picked, so nothing after this line can read it.
+// reason is not picked, so nothing after this line can read it. params is
+// a frozen copy, so a type policy can't change the request it is judging.
 export function toPolicyInput(request: Request): PolicyInput {
   return Object.freeze({
     requester: Object.freeze({
@@ -84,7 +100,7 @@ export function toPolicyInput(request: Request): PolicyInput {
     }),
     type: request.type,
     action: request.action,
-    params: request.params,
+    params: deepFreeze(JSON.parse(JSON.stringify(request.params)) as PolicyInput['params']),
     ...(request.on_behalf_of === undefined
       ? {}
       : { on_behalf_of: request.on_behalf_of }),
@@ -120,7 +136,12 @@ function baseChecks(input: PolicyInput, facts: Facts, typeKnown: boolean): Findi
   // agent's id sent as a person is unknown.
   const person = requester.kind === 'person' ? directory.person(requester.id) : undefined;
   const agent = requester.kind === 'agent' ? directory.agent(requester.id) : undefined;
-  if (person === undefined && agent === undefined) {
+  // One id is one thing. An id the directory holds as both a person and an
+  // agent can't be told apart, so it is not known as either.
+  const both =
+    directory.person(requester.id) !== undefined &&
+    directory.agent(requester.id) !== undefined;
+  if (both || (person === undefined && agent === undefined)) {
     // Nothing more is checked and no friction flag is raised, or anyone
     // could fill the record with reports by sending made-up types.
     block(RULES.unknown_requester);
@@ -165,6 +186,8 @@ function readTypeOutcome(answer: unknown): TypeOutcome | undefined {
   const { tier, rule, team, subjects } = answer as Record<string, unknown>;
   if (typeof tier !== 'string' || !TIERS.includes(tier)) return undefined;
   if (typeof rule !== 'string' || !NAME_PATTERN.test(rule)) return undefined;
+  // A type can't sign its answer with a base rule's name.
+  if (RESERVED_RULES.has(rule)) return undefined;
   if (tier !== 'blocked' || team !== undefined) {
     if (typeof team !== 'string' || !NAME_PATTERN.test(team)) return undefined;
   }
@@ -200,7 +223,11 @@ function consider(
   if (findings.outcomes.length > 0 || policy === undefined) {
     return { findings, typeOutcome: undefined };
   }
-  const typeOutcome = readTypeOutcome(policy.decide(input, facts));
+  // The type policy gets its own frozen view of the facts. The base rules
+  // keep reading the facts they were given, so a type policy can't swap
+  // the directory under them.
+  const view: Facts = Object.freeze({ directory: facts.directory });
+  const typeOutcome = readTypeOutcome(policy.decide(input, view));
   if (typeOutcome === undefined) {
     findings.outcomes.push({ tier: 'blocked', rule: RULES.invalid_type_outcome });
     return { findings, typeOutcome: undefined };

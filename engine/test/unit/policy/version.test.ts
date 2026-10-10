@@ -54,6 +54,12 @@ test('a missing variable is refused: there is no default commit', () => {
   assert.throws(() => loadPolicyCommit({ ZTAI_POLICY_COMMIT: undefined }), PolicyVersionError);
   assert.throws(() => loadPolicyCommit({ ZTAI_POLICY_COMMIT: '' }), PolicyVersionError);
   assert.throws(() => loadPolicyCommit({ OTHER: COMMIT }), PolicyVersionError);
+  for (const odd of [undefined, null, COMMIT]) {
+    assert.throws(
+      () => loadPolicyCommit(odd as unknown as Record<string, string>),
+      PolicyVersionError,
+    );
+  }
 });
 
 test('a variable that is only inherited is not read', () => {

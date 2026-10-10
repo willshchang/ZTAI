@@ -54,8 +54,8 @@ export function createRegistry(policies: readonly TypePolicy[]): Registry {
       throw new RegistryError(`the request type ${type} has no decide function`);
     }
     // A copy, so changing the object that was passed in changes nothing
-    // here.
-    byType.set(type, Object.freeze({ type, fallback, decide }));
+    // here. The function is the one registered, still tied to its object.
+    byType.set(type, Object.freeze({ type, fallback, decide: decide.bind(policy) }));
   }
   const names: readonly string[] = Object.freeze([...byType.keys()]);
 

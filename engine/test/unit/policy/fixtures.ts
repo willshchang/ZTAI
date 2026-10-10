@@ -63,7 +63,7 @@ export const BASE_DATA: LooseData = {
   ],
   agents: [
     agent('a-jml', 'p-it-1', ['finance_access', 'standard_access', 'any_team']),
-    agent('a-narrow', 'p-it-1', ['standard_access']),
+    { ...agent('a-narrow', 'p-it-1', ['standard_access']), pending_cap: 2 },
     agent('a-orphan', undefined, ['finance_access']),
     agent('a-lost-owner', 'p-nobody', ['finance_access']),
   ],
