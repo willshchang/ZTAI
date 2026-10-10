@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 import type { Decider, MayDecideResult } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
-import { BASE_DATA, REGISTRY, agent, facts, person, request } from './fixtures.ts';
+import { createRegistry } from '../../../src/policy/registry.ts';
+import { BASE_DATA, NOT_PAUSED, REGISTRY, agent, facts, person, request } from './fixtures.ts';
 import type { LooseData } from './fixtures.ts';
 
 const AGENT = { kind: 'agent', id: 'a-jml' } as const;
@@ -127,6 +128,27 @@ test('nobody may decide a request that policy blocks', () => {
       assert.equal(result.allowed, false, `${JSON.stringify(changes)} ${id}`);
     }
     refusedWith(mayDecide('p-fin-2', changes), 'not_entitled', message);
+  }
+});
+
+test('nobody may decide a request its type blocks, even when the type names a team', () => {
+  const registry = createRegistry([
+    {
+      type: 'blocked_with_team',
+      fallback: 'tenant_owner',
+      decide: () => ({ tier: 'blocked', rule: 'never_allowed', team: 'finance' }),
+    },
+  ]);
+  const asked = request({ type: 'blocked_with_team' });
+  const result = registry.evaluate(asked, facts(), NOT_PAUSED);
+  assert.equal(result.tier, 'blocked');
+  assert.deepEqual(result.entitled, []);
+  for (const id of ['p-fin-1', 'p-fin-2', 'p-owner']) {
+    refusedWith(
+      registry.mayDecide(asked, { kind: 'person', id }, facts()),
+      'not_entitled',
+      'You are not entitled to decide this request',
+    );
   }
 });
 

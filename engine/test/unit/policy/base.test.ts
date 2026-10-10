@@ -75,6 +75,22 @@ test('the entitled set is the owning team, not the team or role of whoever asks'
   assert.deepEqual(owner.entitled, ['p-fin-1', 'p-fin-2']);
 });
 
+test('a requester who holds a role is still removed from their own team', () => {
+  // p-admin holds it_admin and sits on the IT team.
+  for (const id of ['p-admin', 'p-it-1']) {
+    const result = evaluate(toTeam('it', { requester: { kind: 'person', id } }));
+    assert.equal(result.entitled.includes(id), false);
+    assert.deepEqual(result.removals, [
+      { id, from: 'team', reason: 'requester_cannot_decide_own_request' },
+    ]);
+  }
+  const owner = evaluate(
+    toTeam('top', { requester: { kind: 'person', id: 'p-owner' } }),
+    withTeams({ top: ['p-owner', 'p-fin-1'] }),
+  );
+  assert.deepEqual(owner.entitled, ['p-fin-1']);
+});
+
 // Decision 2: removals are never silent.
 
 test('a requester on the owning team is removed, and the removal is listed', () => {
@@ -281,6 +297,22 @@ test('an agent with no owner is blocked, with a friction flag', () => {
   });
   const byAgent = evaluate({ requester: { kind: 'agent', id: 'a-owned-by-agent' } }, data);
   blocked(byAgent, 'blocked_agent_no_owner');
+});
+
+test('an owner whose id is also an agent is not an owner', () => {
+  // The static directory refuses an id that is both. A directory that does
+  // not must still not let an agent stand in as an owner.
+  const data = withTeams({}, {
+    people: [...(BASE_DATA.people ?? []), person('x-dual')],
+    agents: [
+      agent('x-dual', 'p-it-1', ['finance_access']),
+      agent('a-owned-by-dual', 'x-dual', ['finance_access']),
+    ],
+  });
+  blocked(
+    evaluate({ requester: { kind: 'agent', id: 'a-owned-by-dual' } }, data),
+    'blocked_agent_no_owner',
+  );
 });
 
 test('an agent asking for a type outside its own list is blocked', () => {

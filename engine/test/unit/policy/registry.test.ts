@@ -109,6 +109,8 @@ test('a type policy answer that can not be read is blocked', () => {
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: 'p-fin-1' },
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: [7] },
     { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: ['has space'] },
+    // A function that carries the right fields is still not an answer.
+    Object.assign(() => undefined, { tier: 'auto_approve', rule: 'some_rule', team: 'finance' }),
   ];
   for (const answer of answers) {
     const registry = createRegistry([policy('odd', answer)]);
