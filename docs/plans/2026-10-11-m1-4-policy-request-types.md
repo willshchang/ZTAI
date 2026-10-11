@@ -292,6 +292,8 @@ Steps 1 and 2 were done in the planning session on 2026-10-11. The build session
 
 Calling the registry from intake (M1-8). Checking the fingerprint on approve (M1-9). `remove_group_member`, time-bound access, agents as group members and the final Agent permission action list (M2). Real Entra group ids (M2 config). Privileged Entra roles and break-glass accounts as protected users (M1b). Display names on the card (M3). How long a request may wait (M1-8).
 
+A periodic record reviewer (noted by Will on 2026-10-11): a read-only identity runs deterministic pattern rules over the record (counts per requester per time window, repeated blocks, odd hours), writes a daily digest, and raises an alert only when a pattern crosses a threshold. It needs the record (M1-8). Full design in the proposal backlog PR.
+
 ## Changes at acceptance
 
 Will accepted the plan on 2026-10-11 with the recommendation taken on all ten points, the verifier kept, and these five additions, all folded in above:
@@ -306,4 +308,29 @@ Additions 1 and 5 need a type to raise a friction flag, which no type could do b
 
 ## Drift from the plan
 
-Kept current as the build goes. Empty at the start.
+Kept current as the build goes.
+
+**Decided with Will on 2026-10-11, at the start of the build**
+
+- **A type may raise a friction flag only on a blocked answer, and only a flag it declares.** Anything else is `blocked_invalid_type_outcome`. Will chose full pairs over codes alone: a type declares each flag as `blocked_on` plus `code`, and a raised flag must match a declared pair exactly. Access declares `missing_fact` / `subject_unknown`. Agent permission declares that one and `other` / `protected_user_target`.
+- **Two more shape changes than planned.** `TypePolicy` gains an optional `friction_flags` list (left out means the type may raise none). `createRegistry` checks it at registration and keeps a frozen copy: it must be a list of readable flags, with no code twice and no code of the base rules (`BASE_FRICTION_CODES` in `base.ts`: `unknown_type`, `agent_owner`, `type_policy_error`, `invalid_type_outcome`, `owning_team`, `no_eligible_decider`). A test reads `base.ts` and fails if a base flag is added without being on that list.
+- **Test 32 changes.** "A good one is on the result, after any base flags" no longer applies: a type's flag only exists on a blocked answer, where no base or routing flag can be present. When an answer is refused for its flags, only the base flag `invalid_type_outcome` is on the result.
+- **The record reviewer is noted, not built** (see "Not in this step" and the M1 plan's drift section).
+
+**Found during the build**
+
+- **A subject that is not the shape of an id is never sent to the directory.** Both types test `params.user` against `ID_PATTERN` before the lookup, as `mayDecide` does for a decider id. It ends as the same "user unknown" rule. Not in the check tables; sweep entries A5b and A18c.
+- **An id the directory holds as both a person and an agent is not a known person.** The check tables say "a person the directory knows, and not an agent"; the tests needed such an id to catch a dropped agent check (A6, A18b), because an agent's id alone is already unknown as a person.
+- **A blast radius list on a blocked answer is checked but not carried.** A blocked answer needs no list. If it sends one, a bad list still makes the answer invalid, and the result's list is empty either way.
+- **The import scan looks for a quoted path, not an import statement.** It reports any quoted path that ends in `access` or `agent-permission` (with or without the extension), anywhere in a `.ts` file under `engine/src`, `engine/test` and `engine/sweep`. That covers a plain, wrapped, dynamic, re-exported and type-only import with one pattern. Two files name those paths from parts so they don't trip it: the scan's own test and `engine/sweep/mutations.ts`. So sweep entry A23 is "sees single-quoted paths only" (which misses the wrapped sample), "skips `engine/test`" and "misses a path without the extension".
+- **The lint rule has two parts.** `no-restricted-imports` does not see a dynamic import, so a `no-restricted-syntax` selector covers `import()` of the two files. In the policy folder the existing rule already bans every dynamic import.
+- **The protected user is a new threat row, E14,** not an addition to E7. E7 is about proving who the caller is; this is a proven agent aimed at the wrong target.
+- **Sweep entries: 60, not 33.** Ids A1 to A39, with some split by letter where one row of the table is more than one text change (A5a/b, A12a/b, A14a/b, A18a/b/c, A20a to A20e, A23a/b/c, A24a/b/c, A27a/b, A32a to A32d, A35a/b, A37a to A37d). A34 to A39 are for the declared friction flags. One existing entry (S35i) follows the registry line it mutates.
+- **Three tests added for the sweep:** a user that is both a person and an agent (one per type), and a test that reads each type file's declared friction flags from the source (a declaration a type never uses changes no answer, so nothing else could catch A39).
+- **`checkBaseRules` takes an agent requester** through an optional `kind` on the sample. For an agent it expects `decider_is_agent` and `blocked_agent_on_behalf_of_not_owner` where a person gets `is_requester` and `blocked_person_on_behalf_of`.
+- **Properties.** P1, P2 and P4 to P8 run twice, over the fixture types and over `REQUEST_TYPES`, with the world in the test name. P11 runs over both and also checks that a type's flag is declared and only on a blocked result. The real registry has its own generators. Its coverage test allows up to 80% blocked (it measures about 71%): the real types have ten blocked rules of their own, each drawn on purpose. Every rule is reached in at least 1% of runs, against a limit of 0.5%.
+- **Test numbers are in comments.** The tests have plain names; the plan's number sits in a comment above each.
+
+**Seen on the lab list, not changed**
+
+- **An agent's Access request for the standard group always ends with the tenant Owner.** `lab_it` has one member, and that member owns `lab-agent-jml`, so the owner is removed and the team is empty. If the person being added is the tenant Owner, nobody is left and the request is `blocked_no_eligible_decider`. The rules are working as designed; a second member on `lab_it` would keep these with IT. For Will to decide with the lab list (M1b).

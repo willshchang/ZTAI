@@ -430,6 +430,19 @@ single-tenant.
 - No delegation in Mark 1. A person can't send a request on behalf of
   someone else. An agent may name only its own owner, and that grants
   nothing: an agent's allowed types and pending cap are its own.
+- Asking for someone else is never auto-approved in Mark 1, for a person
+  or an agent. An Access request where the person being added is not the
+  requester goes to the group's owning team, even for a standard group.
+- An Agent permission request is decided by the Security team and is
+  never auto-approved in Mark 1. An agent can't target a person who holds
+  the tenant Owner role: that request is Blocked and flagged.
+- The blast radius list comes from policy, with the decision: one to
+  three fixed lines (what it gives, how long it lasts, whether it can be
+  undone). The caller never writes it.
+- A request type may raise a friction flag only on a Blocked answer, and
+  only a flag it declares. A person's bad input never raises one.
+- Only the registry imports a request type's file, so no code reaches a
+  type without the inherited rules around it.
 - Each rule ships with tests and a mutation sweep.
 
 ## B6. Decision record
@@ -734,6 +747,16 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 11, 2026: the two request types (M1-4, #9).** B5 now says:
+  asking for someone else is never auto-approved; Agent permission is
+  decided by Security, is never auto-approved, and can't target a tenant
+  Owner; the blast radius list comes from policy; a request type may raise
+  a friction flag only on a Blocked answer and only one it declares; only
+  the registry imports a request type's file. Three gaps against this
+  proposal are recorded in the M1 plan and not built yet: sensitive access
+  is not time-bound (M2), `remove_group_member` is not accepted (M2), and
+  the Agent permission action list is two lab examples (M2 owns the final
+  list).
 - **October 10, 2026: base policy rules (M1 PR 3).** B5 now says where the
   list of deciders comes from (the team that owns the resource, never the
   requester's role), who is taken off it (the requester, the "on behalf of"
