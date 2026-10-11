@@ -1,14 +1,36 @@
 #!/bin/sh
-# Scans the staged changes for secrets with gitleaks before each commit.
+# Two checks before each commit:
+# 1. Refuses a commit on main. Every change goes through a branch and a
+#    pull request, and main only moves by a merge on GitHub and a pull.
+# 2. Scans the staged changes for secrets with gitleaks.
 #
 # Runs only in a clone where this folder is the hooks path:
 #   git config core.hooksPath .githooks
 #
+# Exit 1 stops the commit. Default deny: if the branch can't be read, or
+# gitleaks can't be found, the commit is refused.
+# https://git-scm.com/docs/githooks#_pre_commit
+
+PREFIX='pre-commit hook:'
+
+# The branch HEAD points at. git symbolic-ref exits 0 with the name, and 1
+# when HEAD is detached (in the middle of a rebase, for example), which is
+# not main. Anything else means git could not answer.
+# https://git-scm.com/docs/git-symbolic-ref
+BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+STATUS=$?
+if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 1 ]; then
+  echo "$PREFIX blocked, could not read which branch this commit would land on." >&2
+  exit 1
+fi
+if [ "$STATUS" -eq 0 ] && [ "$BRANCH" = "main" ]; then
+  echo "$PREFIX blocked, this commit would land on main. Switch to a branch first: git switch -c <name>" >&2
+  exit 1
+fi
+
 # gitleaks is taken from PATH first, then from the one place winget puts it.
 # If neither exists the commit is refused: a missing scanner is not a pass.
 # https://github.com/gitleaks/gitleaks
-
-PREFIX='pre-commit hook:'
 WINGET_GITLEAKS="$LOCALAPPDATA/Microsoft/WinGet/Links/gitleaks.exe"
 
 if command -v gitleaks >/dev/null 2>&1; then

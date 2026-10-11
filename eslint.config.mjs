@@ -9,6 +9,10 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
+  // The mutation sweep works in a copy of the engine under .sweep/ and
+  // deletes it when it ends (engine/sweep/sweep.ts). A leftover copy is not
+  // source.
+  { ignores: [".sweep/**"] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -57,6 +61,9 @@ export default defineConfig(
           'console',
           'Intl',
           'Promise',
+          // Two more clocks: Temporal.Now, and AbortSignal.timeout.
+          'Temporal',
+          'AbortSignal',
         ].map((name) => ({ name, message: 'Policy must stay pure (ADR 0003).' })),
       ],
       'no-restricted-properties': [

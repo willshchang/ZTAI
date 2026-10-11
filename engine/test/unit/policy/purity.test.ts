@@ -44,6 +44,9 @@ const BANNED: readonly (readonly [string, RegExp])[] = [
   ['Promise', /\bPromise\b/],
   ['.constructor', /\.\s*constructor\b|\[\s*['"`]constructor['"`]\s*\]/],
   ['import.meta', /\bimport\s*\.\s*meta\b/],
+  // Two more clocks: Temporal.Now, and a timer behind AbortSignal.timeout.
+  ['Temporal', /\bTemporal\b/],
+  ['AbortSignal', /\bAbortSignal\b/],
   // Module level holds const only, so no file can keep a value that changes
   // from one decision to the next. (A const object can still be changed
   // from inside; property P8 is the tripwire for that.)
@@ -194,6 +197,8 @@ test('the scan catches each banned word, an outside import and a leaving import'
       "const c = (() => 0).constructor('return this')();",
       "const d = (() => 0)['constructor']('return this')();",
       'const e = import.meta.url;',
+      'const f = Temporal.Now.instant();',
+      'const g = AbortSignal.timeout(1);',
     ];
     writeFileSync(join(root, 'policy', 'gaps.ts'), `${gaps.join('\n')}\n`);
     // Imports wrapped over several lines, the way a formatter leaves them.
@@ -275,6 +280,8 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'policy/gaps.ts:4 .constructor',
       'policy/gaps.ts:5 .constructor',
       'policy/gaps.ts:6 import.meta',
+      'policy/gaps.ts:7 Temporal',
+      'policy/gaps.ts:8 AbortSignal',
       'policy/levels.ts:1 module-level let or var',
       'policy/levels.ts:2 module-level let or var',
       'policy/levels.ts:3 module-level let or var',
@@ -307,6 +314,8 @@ test('ordinary words and allowed imports do not trip it', () => {
       '  }',
       '}',
       'const promised = constructorName + consoles + importMeta;',
+      '// a temporal order, an aborted call, a signal',
+      'const temporalOrder = AbortSignals + TemporalOrder;',
       "import type { Request } from '../request/types.ts';",
       "import { combine } from './combine.ts';",
       "import { NAME_PATTERN } from '../policy/names.ts';",
