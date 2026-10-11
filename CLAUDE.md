@@ -16,6 +16,7 @@ From the repo root:
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
 - `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push, pre-commit). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
+- `npm run sweep --workspace engine`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About six minutes. It needs a clean working tree and prints the commit it swept. Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -24,7 +25,7 @@ From the repo root:
 
 ## Conventions
 - **Default deny.** Input that can't be read or checked is refused.
-- **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails.
+- **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails. For the engine the sweep is a list, `engine/sweep/mutations.ts`: a new control adds its entries there in the same PR, and only a mutation caught by a fixed test counts (one that only a property test catches needs a fixed test).
 - **Lightweight.** Few runtime dependencies, and each new one needs a stated reason in its PR. Policy stays in-memory and synchronous: no network or disk inside a decision. Safety checks run at test time rather than run time wherever possible. Measure before optimizing (timing arrives with tracing). Order of priority: security first, then correctness, then lightweight. Lightweight is a tie-breaker and never removes a security control.
 - **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
 - **Big decisions get an ADR** in `docs/adr/`.
@@ -54,4 +55,5 @@ The permission rules in `.claude/settings.json` match the command text and are n
 - `graph` is a reserved word in Mermaid; never use it as a node id. Render every diagram before the PR.
 - Writing `\u` escapes with any tool that writes files (Write, Edit, a bash heredoc) can turn them into the real characters, some of them hidden. Build such characters in code (`String.fromCharCode`), or write the file from code, and check the result. `engine/test/unit/source-ascii.test.ts` fails on any non-ASCII or control character in the engine's `.ts` files.
 - TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7 yet. Don't bump it, and don't copy TypeScript 7 settings from the lab repo.
+- Committing without checking the branch. The working tree is shared with Will's own terminal, and it can be switched under a running session (it happened right after a merge: two commits landed on local `main`). Check `git branch --show-current` in the same command as every commit.
 - A Bash rule such as `git commit * --no-verify*` does not match `git commit --no-verify`: the space before the flag is part of the rule. Check a new rule against the wildcard table in the permissions docs.

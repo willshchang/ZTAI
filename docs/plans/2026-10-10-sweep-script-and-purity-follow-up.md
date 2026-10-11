@@ -112,4 +112,17 @@ The open items went as recommended: the script lives in `engine/sweep/`; the thr
 
 ## Drift from the plan
 
-Kept current as the build goes. Empty at the start.
+Kept current as the build goes.
+
+- **The copy works; no fallback was needed.** All 348 tests ran from a copy under `.sweep/` on the first try, with `fast-check` and `eslint` found in the repo's `node_modules` by walking up. The lint test works there too, because the lint config is copied next to the engine.
+- **The `sweep/` folder is in the copy after all.** The plan left it out. The ASCII guard now scans `engine/sweep` (below), so in the copy that folder has to exist. Only `node_modules` and the entries test are left out.
+- **The ASCII guard covers `engine/sweep`.** While writing the runner, the file-writing tool turned a `\u` escape into the real character, the trap `CLAUDE.md` names. I found it by scanning the file by hand. The character is now built from its code, and `source-ascii.test.ts` scans the sweep folder, so a test catches it next time.
+- **The lint config ignores `.sweep/`,** so a leftover copy is never linted as source.
+- **Only "caught by a fixed test" is a pass.** A mutation that only property tests catch makes the runner exit 1, like a survivor. The plan said it would be "reported apart"; a pass that depends on a random seed is not a pass.
+- **The command from the repo root is `npm run sweep --workspace engine`.** The plan gave `npm run sweep`, which works inside `engine/`. A script in the root `package.json` would make the short form work at the root; that file asks Will on every edit, so it is left for him to decide.
+- **One commit holds the runner and the two purity words,** where the steps listed two. The list file carries entries for both, so they could not be split cleanly.
+- **Measured.** The full sweep takes 348 seconds on this machine (Windows, Node 24.21.0) for 207 mutations. Three mutations take 7.5 seconds.
+- **Checked by hand:** a run killed after 12 seconds left `git status` clean and a leftover `.sweep/`, which the next run removed. On a dirty tree the runner refuses and exits 2. An unknown id exits 2. On a throwaway branch, an entry that only changes a comment was reported as SURVIVED and the runner exited 1; the branch was deleted.
+- **Hand sweep of the sweep's own guards, six mutations, each fails a test:** `apply.ts` accepting more than one occurrence; the replacement passed as a pattern; an empty "find" counted as found; two entries with one id; a stale entry; a path that leaves the repo. Restored from scratchpad copies.
+- **A mistake of mine, caught before any push.** The working tree is shared with Will's terminal. After the merge it was switched from `chore/sweep-script` back to `main` while this session was working, and my next two commits (the plan and the code) landed on local `main`. I noticed when a later `git log` showed the wrong commit. Nothing was pushed. I fast-forwarded `chore/sweep-script` to the two commits and pointed local `main` back at `origin/main`. `CLAUDE.md` now says to check the branch in the same command as every commit.
+- **Not exercised:** the "caught by property tests only" path has code but no case that triggers it, since every entry today is caught by a fixed test.
