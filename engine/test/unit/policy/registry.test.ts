@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { RegistryError, createRegistry } from '../../../src/policy/registry.ts';
 import type { TypeOutcome, TypePolicy } from '../../../src/policy/types.ts';
 import {
+  LINES,
   FIXTURE_POLICIES,
   NOT_PAUSED,
   REGISTRY,
@@ -47,6 +48,7 @@ test('the check fails on a registry that skips the base rules', () => {
       route: 'team' as const,
       team: 'finance',
       entitled: ['p-fin-1', 'p-fin-2'],
+      blast_radius: [...LINES],
       removals: [],
       friction: [],
     }),
@@ -57,7 +59,7 @@ test('the check fails on a registry that skips the base rules', () => {
 
 test('a type that always says auto_approve still can not get past a base check', () => {
   const registry = createRegistry([
-    policy('always_auto', { tier: 'auto_approve', rule: 'always_auto_rule', team: 'finance' }),
+    policy('always_auto', { tier: 'auto_approve', rule: 'always_auto_rule', team: 'finance', blast_radius: LINES }),
   ]);
   const ask = (changes: Parameters<typeof request>[0]) =>
     registry.evaluate(request({ type: 'always_auto', ...changes }), facts(), NOT_PAUSED);
@@ -75,7 +77,7 @@ test('the type policy does not run when a base check has fired', () => {
   const registry = createRegistry([
     typePolicy('counted', (): TypeOutcome => {
       calls += 1;
-      return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance' };
+      return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   registry.evaluate(
@@ -95,25 +97,25 @@ test('a type policy answer that can not be read is blocked', () => {
     null,
     'auto_approve',
     {},
-    { tier: 'auto_approve', rule: 'some_rule' },
-    { tier: 'escalation', rule: 'some_rule' },
-    { tier: 'manager_approval', rule: 'some_rule', team: 'finance' },
-    { tier: 'auto_approve', rule: 'Some Rule', team: 'finance' },
-    { tier: 'auto_approve', rule: 'a@b', team: 'finance' },
-    { tier: 'auto_approve', team: 'finance' },
-    { tier: 'auto_approve', rule: 'some_rule', team: 'Finance' },
-    { tier: 'auto_approve', rule: 'some_rule', team: 7 },
+    { tier: 'auto_approve', rule: 'some_rule', blast_radius: LINES },
+    { tier: 'escalation', rule: 'some_rule', blast_radius: LINES },
+    { tier: 'manager_approval', rule: 'some_rule', team: 'finance', blast_radius: LINES },
+    { tier: 'auto_approve', rule: 'Some Rule', team: 'finance', blast_radius: LINES },
+    { tier: 'auto_approve', rule: 'a@b', team: 'finance', blast_radius: LINES },
+    { tier: 'auto_approve', team: 'finance', blast_radius: LINES },
+    { tier: 'auto_approve', rule: 'some_rule', team: 'Finance', blast_radius: LINES },
+    { tier: 'auto_approve', rule: 'some_rule', team: 7, blast_radius: LINES },
     { tier: 'blocked', rule: 'some_rule', team: 7 },
-    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: 'p-fin-1' },
-    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: [7] },
-    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', subjects: ['has space'] },
+    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', blast_radius: LINES, subjects: 'p-fin-1' },
+    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', blast_radius: LINES, subjects: [7] },
+    { tier: 'auto_approve', rule: 'some_rule', team: 'finance', blast_radius: LINES, subjects: ['has space'] },
     // A name only the base rules may use.
-    { tier: 'escalation', rule: 'escalated_auto_approvals_paused', team: 'finance' },
-    { tier: 'escalation', rule: 'escalated_fallback_no_eligible_decider', team: 'finance' },
+    { tier: 'escalation', rule: 'escalated_auto_approvals_paused', team: 'finance', blast_radius: LINES },
+    { tier: 'escalation', rule: 'escalated_fallback_no_eligible_decider', team: 'finance', blast_radius: LINES },
     { tier: 'blocked', rule: 'blocked_unknown_requester' },
     { tier: 'blocked', rule: 'blocked_no_outcome' },
     // A function that carries the right fields is still not an answer.
-    Object.assign(() => undefined, { tier: 'auto_approve', rule: 'some_rule', team: 'finance' }),
+    Object.assign(() => undefined, { tier: 'auto_approve', rule: 'some_rule', team: 'finance', blast_radius: LINES }),
   ];
   for (const answer of answers) {
     const registry = createRegistry([policy('odd', answer)]);
@@ -172,12 +174,12 @@ test('changing a policy object after it is registered changes nothing', () => {
     type: 'mine',
     fallback: 'tenant_owner' as const,
     create: () => ({
-      decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'mine_rule', team: 'finance' }),
+      decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'mine_rule', team: 'finance', blast_radius: LINES }),
     }),
   };
   const registry = createRegistry([mine]);
   mine.create = () => ({
-    decide: (): TypeOutcome => ({ tier: 'auto_approve', rule: 'swapped', team: 'finance' }),
+    decide: (): TypeOutcome => ({ tier: 'auto_approve', rule: 'swapped', team: 'finance', blast_radius: LINES }),
   });
   mine.type = 'renamed';
   const result = registry.evaluate(request({ type: 'mine' }), facts(), NOT_PAUSED);
@@ -198,7 +200,7 @@ test('a type policy can not swap the facts the base rules read', () => {
       } catch {
         // Frozen: the write is refused.
       }
-      return { tier: 'escalation', rule: 'swapper_rule', team: 'finance' };
+      return { tier: 'escalation', rule: 'swapper_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   const asked = request({ type: 'swapper', requester: { kind: 'person', id: 'p-fin-1' } });
@@ -217,7 +219,7 @@ test('a type policy written as an object with its own data still works', () => {
     create() {
       const { team } = this;
       return {
-        decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'with_this_rule', team }),
+        decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'with_this_rule', team, blast_radius: LINES }),
       };
     },
   };

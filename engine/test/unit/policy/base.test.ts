@@ -9,6 +9,7 @@ import { createRegistry } from '../../../src/policy/registry.ts';
 import type { PolicyInput, PolicyResult, TypeOutcome } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
 import {
+  LINES,
   BASE_DATA,
   NOT_PAUSED,
   PAUSED,
@@ -67,6 +68,7 @@ test('an IT admin and an intern asking for the same finance group get the same o
     route: 'team',
     team: 'finance',
     entitled: ['p-fin-2'],
+    blast_radius: [...LINES],
     removals: [{ id: 'p-fin-1', from: 'team', reason: 'subject_cannot_decide' }],
     friction: [],
   });
@@ -166,6 +168,7 @@ test('a team left empty escalates to the fallback, with a friction flag', () => 
     route: 'fallback',
     team: 'solo',
     entitled: ['p-owner'],
+    blast_radius: [...LINES],
     removals: [{ id: 'p-intern', from: 'team', reason: 'requester_cannot_decide_own_request' }],
     friction: [NO_DECIDER],
   });
@@ -205,6 +208,7 @@ test('an empty fallback is blocked, with a friction flag', () => {
     route: 'none',
     team: 'solo',
     entitled: [],
+    blast_radius: [],
     removals: [
       { id: 'p-owner', from: 'team', reason: 'requester_cannot_decide_own_request' },
       { id: 'p-owner', from: 'fallback', reason: 'requester_cannot_decide_own_request' },
@@ -260,6 +264,7 @@ test('an auto-approval keeps its tier and lists who may revoke it', () => {
     route: 'team',
     team: 'it',
     entitled: ['p-admin', 'p-it-1'],
+    blast_radius: [...LINES],
     removals: [],
     friction: [],
   });
@@ -514,7 +519,7 @@ test('a field added to a request never reaches a type policy', () => {
   const registry = createRegistry([
     typePolicy('spy', (input): TypeOutcome => {
       seen.push(input);
-      return { tier: 'escalation', rule: 'spy_rule', team: 'finance' };
+      return { tier: 'escalation', rule: 'spy_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   const asked = { ...request({ type: 'spy' }), note: 'more free text', summary: 'model text' };
@@ -595,6 +600,7 @@ test('paused turns an auto-approval into an escalation to the same team', () => 
     route: 'team',
     team: 'it',
     entitled: ['p-admin', 'p-it-1'],
+    blast_radius: [...LINES],
     removals: [],
     friction: [],
   });
@@ -652,6 +658,7 @@ test('a type policy that says blocked ends it, with nobody entitled', () => {
     route: 'none',
     team: null,
     entitled: [],
+    blast_radius: [],
     removals: [],
     friction: [],
   });

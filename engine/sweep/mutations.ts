@@ -576,7 +576,7 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "S35i",
     file: "engine/src/policy/registry.ts",
     what: "keep the policy object that was passed in, not a copy",
-    find: "byType.set(type, Object.freeze({ type, fallback, create: create.bind(policy) }));",
+    find: "byType.set(type, Object.freeze({ ...kept, create: create.bind(policy) }));",
     replace: "byType.set(type, policy);",
   },
   {

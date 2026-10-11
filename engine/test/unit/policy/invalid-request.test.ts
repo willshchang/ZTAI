@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { toPolicyInput } from '../../../src/policy/base.ts';
 import { createRegistry } from '../../../src/policy/registry.ts';
 import type { TypeOutcome } from '../../../src/policy/types.ts';
-import { NOT_PAUSED, REGISTRY, facts, request, typePolicy } from './fixtures.ts';
+import { LINES, NOT_PAUSED, REGISTRY, facts, request, typePolicy } from './fixtures.ts';
 
 const INVALID = {
   tier: 'blocked',
@@ -21,6 +21,7 @@ const INVALID = {
   route: 'none',
   team: null,
   entitled: [],
+  blast_radius: [],
   removals: [],
   friction: [],
 };
@@ -251,7 +252,7 @@ test('an invalid request never reaches a type policy or the directory', () => {
   const registry = createRegistry([
     typePolicy('counted', (): TypeOutcome => {
       calls += 1;
-      return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance' };
+      return { tier: 'auto_approve', rule: 'counted_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   const never = (): never => {

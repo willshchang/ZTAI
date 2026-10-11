@@ -9,6 +9,7 @@ import { createRegistry } from '../../../src/policy/registry.ts';
 import type { Registry } from '../../../src/policy/registry.ts';
 import type {
   Facts,
+  FrictionFlag,
   PolicyInput,
   PolicyResult,
   TypeDecider,
@@ -80,10 +81,23 @@ export function facts(data: LooseData = BASE_DATA): Facts {
 }
 
 // A type policy from one function. Each call to create hands out a new
-// decider around it, as a real type policy does.
-export function typePolicy(type: string, decide: TypeDecider['decide']): TypePolicy {
-  return { type, fallback: 'tenant_owner', create: () => ({ decide }) };
+// decider around it, as a real type policy does. declared is the list of
+// friction flags the type may raise; left out, it may raise none.
+export function typePolicy(
+  type: string,
+  decide: TypeDecider['decide'],
+  declared?: readonly FrictionFlag[],
+): TypePolicy {
+  return {
+    type,
+    fallback: 'tenant_owner',
+    ...(declared === undefined ? {} : { friction_flags: declared }),
+    create: () => ({ decide }),
+  };
 }
+
+// A blast radius list for a fixture answer that is not blocked.
+export const LINES: readonly string[] = ['Gives the fixture thing.', 'Can be undone.'];
 
 function subjectsOf(input: PolicyInput): string[] {
   const { user } = input.params;
@@ -98,6 +112,7 @@ export const FINANCE_ACCESS: TypePolicy = typePolicy(
     rule: 'finance_group_needs_finance',
     team: 'finance',
     subjects: subjectsOf(input),
+    blast_radius: LINES,
   }),
 );
 
@@ -109,6 +124,7 @@ export const STANDARD_ACCESS: TypePolicy = typePolicy(
     rule: 'standard_group_auto',
     team: 'it',
     subjects: subjectsOf(input),
+    blast_radius: LINES,
   }),
 );
 
@@ -119,6 +135,7 @@ export const ANY_TEAM: TypePolicy = typePolicy(
     tier: input.params.tier === 'auto_approve' ? 'auto_approve' : 'escalation',
     rule: 'any_team_rule',
     team: typeof input.params.team === 'string' ? input.params.team : 'it',
+    blast_radius: LINES,
   }),
 );
 
@@ -151,7 +168,7 @@ export const COUNTS_ON_ITS_DECIDER: TypePolicy = {
       decide: (): TypeOutcome => {
         seen.calls += 1;
         return seen.calls === 1
-          ? { tier: 'escalation', rule: 'first_call', team: 'finance' }
+          ? { tier: 'escalation', rule: 'first_call', team: 'finance', blast_radius: LINES }
           : { tier: 'blocked', rule: 'later_call' };
       },
     };
@@ -169,7 +186,7 @@ export function countsAcrossCalls(): TypePolicy {
       decide: (): TypeOutcome => {
         seen.calls += 1;
         return seen.calls === 1
-          ? { tier: 'escalation', rule: 'first_call', team: 'finance' }
+          ? { tier: 'escalation', rule: 'first_call', team: 'finance', blast_radius: LINES }
           : { tier: 'blocked', rule: 'later_call' };
       },
     }),
@@ -223,8 +240,11 @@ export function checkNoMemory(
 }
 
 export interface TypeSample {
-  // A person the directory knows, used as the requester.
+  // A person or an agent the directory knows, used as the requester. An
+  // agent must be allowed the type and have a known owner.
   readonly requester: string;
+  // Left out, the requester is a person.
+  readonly kind?: 'person' | 'agent';
   readonly action: string;
   readonly params: Request['params'];
 }
@@ -239,9 +259,9 @@ export function checkBaseRules(
 ): number {
   let checked = 0;
   for (const type of registry.types()) {
-    const { requester, action, params } = sample(type);
+    const { requester, kind = 'person', action, params } = sample(type);
     const asked: Request = {
-      requester: { kind: 'person', id: requester },
+      requester: { kind, id: requester },
       type,
       action,
       params,
@@ -251,9 +271,12 @@ export function checkBaseRules(
 
     // No self-approval, in the entitled set and in mayDecide.
     assert.equal(result.entitled.includes(requester), false, `${type}: requester entitled`);
+    // An agent never decides anything, its own request included.
     assert.deepEqual(
       registry.mayDecide(asked, { kind: 'person', id: requester }, given),
-      { allowed: false, code: 'is_requester', message: "You can't approve your own request" },
+      kind === 'person'
+        ? { allowed: false, code: 'is_requester', message: "You can't approve your own request" }
+        : { allowed: false, code: 'decider_is_agent', message: "You can't decide this request" },
       `${type}: requester may decide`,
     );
 
@@ -267,10 +290,15 @@ export function checkBaseRules(
     assert.equal(stranger.rule, 'blocked_unknown_requester', `${type}: unknown requester`);
     assert.deepEqual(stranger.entitled, [], `${type}: unknown requester`);
 
-    // Blocked always wins: a base check beats whatever the type says.
+    // Blocked always wins: a base check beats whatever the type says. A
+    // person may not delegate at all, and an agent may not name itself.
     const delegated = registry.evaluate({ ...asked, on_behalf_of: requester }, given, NOT_PAUSED);
     assert.equal(delegated.tier, 'blocked', `${type}: delegation`);
-    assert.equal(delegated.rule, 'blocked_person_on_behalf_of', `${type}: delegation`);
+    assert.equal(
+      delegated.rule,
+      kind === 'person' ? 'blocked_person_on_behalf_of' : 'blocked_agent_on_behalf_of_not_owner',
+      `${type}: delegation`,
+    );
 
     // A request that is not the validator's shape is blocked.
     const malformed = registry.evaluate({ ...asked, params: { when: 1.5 } }, given, NOT_PAUSED);

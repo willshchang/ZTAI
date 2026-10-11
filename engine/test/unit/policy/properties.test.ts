@@ -163,6 +163,7 @@ function outcomeOf(result: PolicyResult): Omit<PolicyResult, 'removals'> {
     route: result.route,
     team: result.team,
     entitled: result.entitled,
+    blast_radius: result.blast_radius,
     friction: result.friction,
   };
 }

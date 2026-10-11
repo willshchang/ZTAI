@@ -59,6 +59,24 @@ const RESERVED_RULES: ReadonlySet<string> = new Set(Object.values(RULES));
 
 const TIERS: readonly string[] = ['auto_approve', 'escalation', 'blocked'];
 
+const BLOCKED_ON: readonly string[] = ['missing_fact', 'unknown_type', 'other'];
+
+// The friction codes only the base rules may raise. A type can't declare
+// one of them (registry.ts).
+export const BASE_FRICTION_CODES: readonly string[] = Object.freeze([
+  'unknown_type',
+  'agent_owner',
+  'type_policy_error',
+  'invalid_type_outcome',
+  'owning_team',
+  'no_eligible_decider',
+]);
+
+// A blast radius list is one to three lines. A line is printable ASCII and
+// long enough for the longest id (255) with the fixed text around it.
+const MAX_LINES = 3;
+const LINE_PATTERN = /^[\x20-\x7E]{1,400}$/;
+
 // What the requester is told. Fixed and general on purpose: the rule name
 // stays on the record, and the notice must not help anyone map the system.
 // So an unknown requester is not told it is unknown, a type that does not
@@ -424,10 +442,43 @@ function baseChecks(input: PolicyInput, lookups: Lookups, typeKnown: boolean): F
   return { outcomes, friction };
 }
 
-// A type policy's answer is checked like any other input.
-function readTypeOutcome(answer: unknown): TypeOutcome | undefined {
+// A frozen copy of a list of friction flags, or undefined if it is not one.
+// Each flag is read once, into a new object, and the copy is what gets
+// checked and used. The registry reads a type's declared flags with it, and
+// the base rules read the flags on a type's answer.
+export function readFrictionFlags(value: unknown): readonly FrictionFlag[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const flags: FrictionFlag[] = [];
+  for (const raw of [...(value as unknown[])]) {
+    if (!isRecord(raw)) return undefined;
+    const { blocked_on, code } = raw;
+    if (typeof blocked_on !== 'string' || !BLOCKED_ON.includes(blocked_on)) return undefined;
+    if (typeof code !== 'string' || !NAME_PATTERN.test(code)) return undefined;
+    flags.push(Object.freeze({ blocked_on: blocked_on as FrictionFlag['blocked_on'], code }));
+  }
+  return Object.freeze(flags);
+}
+
+// A frozen copy of a blast radius list, or WRONG_SHAPE.
+function lineList(value: unknown): readonly string[] | typeof WRONG_SHAPE {
+  const lines = idList(value);
+  if (lines === WRONG_SHAPE) return WRONG_SHAPE;
+  if (lines.length < 1 || lines.length > MAX_LINES) return WRONG_SHAPE;
+  if (!lines.every((line) => LINE_PATTERN.test(line))) return WRONG_SHAPE;
+  return lines;
+}
+
+// A type policy's answer is checked like any other input. declared is the
+// list of friction flags the type may raise.
+function readTypeOutcome(
+  answer: unknown,
+  declared: readonly FrictionFlag[],
+): TypeOutcome | undefined {
   if (typeof answer !== 'object' || answer === null) return undefined;
-  const { tier, rule, team, subjects } = answer as Record<string, unknown>;
+  const { tier, rule, team, subjects, blast_radius, friction } = answer as Record<
+    string,
+    unknown
+  >;
   if (typeof tier !== 'string' || !TIERS.includes(tier)) return undefined;
   if (typeof rule !== 'string' || !NAME_PATTERN.test(rule)) return undefined;
   // A type can't sign its answer with a base rule's name.
@@ -444,11 +495,34 @@ function readTypeOutcome(answer: unknown): TypeOutcome | undefined {
     }
     named = copy;
   }
+  // An answer that is not blocked must say what it gives. A blocked one
+  // needs no list, but a list it sends is checked all the same.
+  let lines: readonly string[] = [];
+  if (tier !== 'blocked' || blast_radius !== undefined) {
+    const checked = lineList(blast_radius);
+    if (checked === WRONG_SHAPE) return undefined;
+    lines = checked;
+  }
+  // A type raises a friction flag only on a blocked answer, and only a flag
+  // it declared, with the same blocked_on and the same code. Otherwise any
+  // type could fill the record with reports (threat model E11).
+  let flags: readonly FrictionFlag[] = [];
+  if (friction !== undefined) {
+    const raised = readFrictionFlags(friction);
+    if (raised === undefined) return undefined;
+    if (raised.length > 0 && tier !== 'blocked') return undefined;
+    const isDeclared = (flag: FrictionFlag): boolean =>
+      declared.some((one) => one.code === flag.code && one.blocked_on === flag.blocked_on);
+    if (!raised.every(isDeclared)) return undefined;
+    flags = raised;
+  }
   return {
     tier: tier as Tier,
     rule,
     ...(team === undefined ? {} : { team }),
     subjects: named,
+    blast_radius: lines,
+    friction: flags,
   };
 }
 
@@ -489,7 +563,10 @@ function consider(
     // A fresh decider for this one call, dropped when the call ends, so a
     // type policy has no memory between requests. Reading its answer is
     // inside the guard as well: an answer can throw when it is looked at.
-    typeOutcome = readTypeOutcome(policy.create().decide(input, viewFor(lookups)));
+    typeOutcome = readTypeOutcome(
+      policy.create().decide(input, viewFor(lookups)),
+      policy.friction_flags ?? [],
+    );
   } catch (error) {
     // A directory failure is not the type policy's fault: it goes up as it
     // is. Anything else is a broken type policy. It never grants and never
@@ -507,6 +584,7 @@ function consider(
     return { findings, typeOutcome: undefined, failed: false };
   }
   findings.outcomes.push({ tier: typeOutcome.tier, rule: typeOutcome.rule });
+  findings.friction.push(...(typeOutcome.friction ?? []));
   return { findings, typeOutcome, failed: false };
 }
 
@@ -637,6 +715,7 @@ function frozen(result: Omit<PolicyResult, 'notice'>): PolicyResult {
     route: result.route,
     team: result.team,
     entitled: Object.freeze([...result.entitled]),
+    blast_radius: Object.freeze([...result.blast_radius]),
     removals: Object.freeze(result.removals.map((removal) => Object.freeze({ ...removal }))),
     friction: Object.freeze(result.friction.map((flag) => Object.freeze({ ...flag }))),
   });
@@ -671,6 +750,7 @@ export function evaluateWithBase(
       route: 'none',
       team: null,
       entitled: [],
+      blast_radius: [],
       removals: [],
       friction: [],
     });
@@ -697,6 +777,7 @@ export function evaluateWithBase(
       route: 'none',
       team: team ?? null,
       entitled: [],
+      blast_radius: [],
       removals: [],
       friction: findings.friction,
     });
@@ -718,6 +799,7 @@ export function evaluateWithBase(
       route: 'none',
       team,
       entitled: [],
+      blast_radius: [],
       removals: routed.removals,
       friction,
     });
@@ -733,6 +815,8 @@ export function evaluateWithBase(
     route: routed.route,
     team,
     entitled: routed.entitled,
+    // The list as the type gave it, from the same answer as the tier.
+    blast_radius: typeOutcome.blast_radius ?? [],
     removals: routed.removals,
     friction,
   });

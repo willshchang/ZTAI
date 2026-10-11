@@ -19,6 +19,7 @@ import type { Facts, Outcome, TypeOutcome } from '../../../src/policy/types.ts';
 import { loadPolicyCommit } from '../../../src/policy/version.ts';
 import type { Request } from '../../../src/request/types.ts';
 import {
+  LINES,
   ANY_TEAM,
   BASE_DATA,
   NOT_PAUSED,
@@ -119,7 +120,7 @@ test('the second reported case: a policy is never run for a type other than the 
   const registry = createRegistry([
     typePolicy('real_type', (input): TypeOutcome => {
       judged.push(input.type);
-      return { tier: 'auto_approve', rule: 'real_type_auto', team: 'it' };
+      return { tier: 'auto_approve', rule: 'real_type_auto', team: 'it', blast_radius: LINES };
     }),
   ]);
   const orders = [
@@ -317,7 +318,7 @@ test('a directory answer is copied: changing it afterwards changes nothing', () 
       assert.ok(Object.isFrozen(seen));
       assert.ok(Object.isFrozen(seen?.allowed_types));
       assert.notEqual(seen?.allowed_types, allowed);
-      return { tier: 'escalation', rule: 'widen_rule', team: 'finance' };
+      return { tier: 'escalation', rule: 'widen_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   const result = registry.evaluate(request({ type: 'widen' }), { directory }, NOT_PAUSED);
@@ -400,10 +401,14 @@ test("a type policy's answer is read once, and its subjects list is copied befor
       get rule() { return counted('rule', 'counted_rule'); },
       get team() { return counted('team', 'finance'); },
       get subjects() { return counted('subjects', shifty); },
+      get blast_radius() { return counted('blast_radius', LINES); },
+      get friction() { return counted('friction', []); },
     })),
   ]);
   const result = registry.evaluate(request({ type: 'counted_answer' }), facts(), NOT_PAUSED);
   assert.deepEqual([...reads.entries()].sort(), [
+    ['blast_radius', 1],
+    ['friction', 1],
     ['rule', 1],
     ['subjects', 1],
     ['team', 1],

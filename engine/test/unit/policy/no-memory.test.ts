@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import { createRegistry } from '../../../src/policy/registry.ts';
 import type { TypeOutcome } from '../../../src/policy/types.ts';
 import {
+  LINES,
   COUNTS_ON_ITS_DECIDER,
   FIXTURE_POLICIES,
   NOT_PAUSED,
@@ -34,7 +35,7 @@ test('every call gets its own decider', () => {
       create: () => {
         built += 1;
         return {
-          decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'counted_rule', team: 'finance' }),
+          decide: (): TypeOutcome => ({ tier: 'escalation', rule: 'counted_rule', team: 'finance', blast_radius: LINES }),
         };
       },
     },
