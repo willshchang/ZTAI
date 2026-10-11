@@ -1,0 +1,115 @@
+# Plan: the sweep script, two more purity words and one threat-model line
+
+Accepted by Will on 2026-10-10, with three changes that are folded in and listed under "Changes at acceptance". A small follow-up to M1 PR 3 (#7), which merged on 2026-10-10. Branch: `chore/sweep-script`, off `main` after that merge.
+
+## Context
+
+PR 3 ended with a hand mutation sweep of 203 mutations, run from a script that lived in the session's scratchpad. A reviewer could read the table in the PR body but could not rerun it. The M1 plan's drift section holds the decision to commit the script in its own PR.
+
+Two smaller things ride along, both decided with Will on 2026-10-10 while closing PR 3:
+
+- `Temporal.Now` and `AbortSignal.timeout` were on the verifier's list of impure code that the purity rules miss. The other five on that list were closed in PR 3.
+- One line for the threat model, so nobody reads the purity checks as more than they are.
+
+No new dependency. Nothing in `engine/src` changes.
+
+## Files
+
+| File | What it holds |
+|---|---|
+| `engine/sweep/sweep.ts` | The runner |
+| `engine/sweep/mutations.ts` | The list: id, file, the text to find, the text to put in its place, a plain description. The 203 entries from PR 3 plus the new ones |
+| `engine/sweep/apply.ts` | The one rule every entry must meet: its "find" text occurs exactly once in its file |
+| `engine/test/unit/sweep-entries.test.ts` | Fails if any entry breaks that rule, or if two entries share an id. So a stale entry is caught by `npm test` on the day the code changes, without running the sweep |
+| `engine/package.json` | A `sweep` script: `node sweep/sweep.ts` |
+| `.gitignore` | `.sweep/` |
+| `eslint.config.mjs` | `.sweep/` ignored; `Temporal` and `AbortSignal` added to the restricted globals |
+| `engine/test/unit/policy/purity.test.ts`, `lint-rules.test.ts` | The two words in the text scan, and a sample each |
+| `docs/THREAT_MODEL.md` | One line in row E8 |
+| `CLAUDE.md` | The command, and one line under Conventions |
+| `docs/plans/2026-10-04-m1-engine-core.md` | The follow-up note marked done |
+
+The sweep files are TypeScript, run directly by Node like the rest of the engine, so `tsc` and ESLint check them and the entries test can import the list.
+
+## Design choices
+
+**The sweep mutates a copy, never the real tree.** The runner copies `engine/` and `eslint.config.mjs` into `.sweep/` at the repo root, a folder git ignores. Every mutation is applied to the copy, the tests run in the copy, and the mutated file is put back from the real tree, which is never written to. The copy is deleted at the end. If the run is killed halfway, the worst case is a leftover `.sweep/` folder, which the next run deletes before it starts. A mutated file can never be left in the code you commit.
+
+**Why inside the repo and not in the system temp folder.** Node finds packages by walking up from the file that imports them. From `.sweep/engine/...` it reaches the repo's own `node_modules`, so `fast-check` and `eslint` resolve with no install and no link. From a temp folder they would not. The build checks this first; if it does not work cleanly, the fallback is the backup-and-restore the session script used, and this plan's drift section says why.
+
+**What is left out of the copy.** `node_modules`, the `sweep/` folder itself, and the entries test. The entries test must not run inside the copy: once a mutation has replaced an entry's "find" text, that test would fail for every mutation and every one would look caught.
+
+**It refuses to start on a dirty working tree,** and prints the commit hash at the top of its output and in the Markdown table. A sweep result is a statement about one exact commit.
+
+**How it decides.** Before the first mutation it runs the tests in the copy; they must pass. For each mutation it applies one text change, runs `node --test "test/**/*.test.ts"` in the copy and reads how many tests failed and which. A mutation that fails no test is a survivor. A mutation that only property tests catch is reported apart, since those depend on a random seed.
+
+**Exit code.** 0 when every mutation fails a test. 1 when any survives, when an entry's "find" text is missing or occurs more than once, or when the tests fail before the first mutation. 2 when it refuses to start.
+
+**Arguments.** Ids to run only those (`npm run sweep -- X1 X2`). `--markdown` to print the table as Markdown for a PR body.
+
+**Not in CI.** It takes minutes. The M1 plan gives mutation testing in CI to StrykerJS (PR 12). This script is the hand sweep made repeatable, for the writer and the reviewer.
+
+**Not named `test:sweep`.** The verifier's hook allows `npm run test*`, and the verifier must stay read-only. Under the name `sweep` it can't run it.
+
+**The two purity words.** `Temporal` and `AbortSignal` as restricted globals in the lint block (policy, directory and `canonical/canonical.ts`) and as words in the text scan, on word boundaries. Samples: `Temporal.Now.instant()` and `AbortSignal.timeout(1)`.
+
+**The threat-model line,** word for word, in row E8, where the purity checks are described:
+
+> Type policies are trusted, reviewed code. The purity checks catch mistakes, not a determined author. Untrusted type policies would need a sandbox.
+
+## Tests
+
+1. The entries test: every entry's "find" text occurs exactly once in its file; ids are unique; every file an entry names exists; the list is not empty.
+2. `apply.ts`: one occurrence is replaced; zero and two occurrences are refused; a replacement that holds `$&` or `$1` is put in as plain text.
+3. The two new words: caught by lint in all three places, caught by the scan, and fine as part of a longer word.
+4. The runner itself is exercised by running it: `npm run sweep` must end with every mutation failing a test.
+
+## Sweep of the new controls
+
+New entries in the list, so the script sweeps its own additions:
+
+| # | File | Mutation |
+|---|---|---|
+| W1 | `eslint.config.mjs` | Remove `Temporal` from the restricted globals |
+| W2 | `eslint.config.mjs` | Remove `AbortSignal` from the restricted globals |
+| W3 | `purity.test.ts` | Remove the word `Temporal` from the scan |
+| W4 | `purity.test.ts` | Remove the word `AbortSignal` from the scan |
+
+By hand, since the script can't sweep the test that guards it: break `apply.ts` so it accepts two occurrences, and break the entries test's id check; each must fail a test. Restored from scratchpad copies, never `git checkout --`.
+
+## Steps
+
+1. Branch `chore/sweep-script` off `main` after #7 merged. Commit this plan (`docs:`).
+2. Check that tests run from a copy under `.sweep/`. Stop and fall back if they don't.
+3. The runner, the list, the entries test (`chore:`).
+4. The two words in both nets, with samples and entries W1 to W4 (`fix:`).
+5. The threat-model line, `CLAUDE.md`, the M1 plan note (`docs:`).
+6. Verification below, output pasted.
+7. Both gitleaks scans. Push only if both are clean.
+8. Push, open the PR with the plan link, the sweep table and the checks.
+9. Update the handoff file. Review runs in a fresh session; the reviewer runs the sweep on Linux as the independent check. Will merges.
+
+## Verification
+
+- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks`.
+- `npm run sweep`: every mutation fails a test; the commit hash is printed; `git status` is clean afterwards and no `.sweep/` folder is left.
+- Killing the runner halfway leaves the real tree untouched (`git status` clean).
+- On a dirty tree it refuses to start.
+
+## Not in this PR
+
+Running the sweep in CI (StrykerJS, PR 12). Any change under `engine/src`. PR 4.
+
+## Changes at acceptance
+
+Will accepted the plan on 2026-10-10 with these changes, all folded in above:
+
+1. **Mutate a copy.** The first plan mutated the real files and restored them from backup copies. Will asked for the copy to be what is mutated, in a gitignored folder inside the repo, so a hard crash can never leave a mutated file in the real tree, with the backup-and-restore as the fallback if packages don't resolve from there.
+2. **Keep the dirty-tree refusal,** and print the commit hash in the output and in the Markdown table.
+3. **No verifier run for this PR.** The reviewer's sweep on Linux is the independent check.
+
+The open items went as recommended: the script lives in `engine/sweep/`; the threat-model line goes in row E8 only; the entries test is kept.
+
+## Drift from the plan
+
+Kept current as the build goes. Empty at the start.
