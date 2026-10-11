@@ -1599,4 +1599,41 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "exit 0",
     suite: "hooks",
   },
+  // Per-entry time: an entry that takes more than three times the baseline
+  // run is marked SLOW. Reported and counted, never a failure.
+  {
+    id: "L1",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: an entry at exactly three times the baseline is called slow",
+    find: "  return elapsedMs > SLOW_FACTOR * baselineMs;",
+    replace: "  return elapsedMs >= SLOW_FACTOR * baselineMs;",
+  },
+  {
+    id: "L2",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: nothing is slow until thirty times the baseline",
+    find: "export const SLOW_FACTOR = 3;",
+    replace: "export const SLOW_FACTOR = 30;",
+  },
+  {
+    id: "L3",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: an entry is slow even with no usable baseline",
+    find: "  if (!Number.isFinite(elapsedMs) || !Number.isFinite(baselineMs) || baselineMs <= 0) return false;\n",
+    replace: "",
+  },
+  {
+    id: "L4",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: the summary leaves the slow count out",
+    find: "  const slow = rows.filter((row) => row.slow).length;",
+    replace: "  const slow = 0;",
+  },
+  {
+    id: "L5",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: nothing is ever called slow",
+    find: "  return elapsedMs > SLOW_FACTOR * baselineMs;",
+    replace: "  return false;",
+  },
 ];

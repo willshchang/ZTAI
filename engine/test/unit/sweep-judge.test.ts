@@ -10,13 +10,17 @@ import { test } from 'node:test';
 
 import {
   EXTRA_FILES,
+  SLOW_FACTOR,
   TEST_TIMEOUT_MS,
   allCaught,
+  formatTime,
   isCleanRun,
   isPropertyTest,
+  isSlow,
   isSweepable,
   judge,
   suiteFolder,
+  summaryLine,
   testArgs,
 } from '../../sweep/judge.ts';
 
@@ -167,6 +171,71 @@ test('only "caught" is a pass', () => {
   for (const other of ['property tests only', 'SURVIVED', 'DID NOT COMPLETE', 'STALE'] as const) {
     assert.equal(allCaught(['caught', other, 'caught']), false, other);
   }
+});
+
+test('an entry is SLOW when it takes more than three times the baseline run', () => {
+  assert.equal(SLOW_FACTOR, 3);
+  assert.equal(isSlow(3001, 1000), true);
+  assert.equal(isSlow(180_000, 1400), true);
+  // Exactly three times is not more than three times.
+  assert.equal(isSlow(3000, 1000), false);
+  assert.equal(isSlow(2999, 1000), false);
+  assert.equal(isSlow(1000, 1000), false);
+  assert.equal(isSlow(0, 1000), false);
+  // The rule follows the baseline, so a slow machine is not called slow.
+  assert.equal(isSlow(14_000, 5000), false);
+  assert.equal(isSlow(14_000, 4000), true);
+});
+
+test('without a usable baseline nothing is called slow', () => {
+  for (const baseline of [0, -1, Number.NaN, Infinity]) {
+    assert.equal(isSlow(999_999, baseline), false, String(baseline));
+  }
+  for (const elapsed of [Number.NaN, Infinity]) {
+    assert.equal(isSlow(elapsed, 1000), false, String(elapsed));
+  }
+});
+
+test('a time is shown in seconds with one decimal', () => {
+  assert.equal(formatTime(0), '0.0 s');
+  assert.equal(formatTime(1449), '1.4 s');
+  assert.equal(formatTime(1450), '1.4 s');
+  assert.equal(formatTime(1460), '1.5 s');
+  assert.equal(formatTime(180_000), '180.0 s');
+});
+
+test('the summary counts each verdict, and counts SLOW next to them', () => {
+  const rows = [
+    { verdict: 'caught', slow: false },
+    { verdict: 'caught', slow: true },
+    { verdict: 'caught', slow: true },
+    { verdict: 'property tests only', slow: false },
+    { verdict: 'SURVIVED', slow: false },
+    { verdict: 'DID NOT COMPLETE', slow: true },
+    { verdict: 'STALE', slow: false },
+  ] as const;
+  assert.equal(
+    summaryLine(rows),
+    '7 mutations: 3 caught by a fixed test, 1 caught by property tests only, ' +
+      '1 survived, 1 did not complete, 1 stale. 3 slow (more than 3 times the baseline run).',
+  );
+  assert.equal(
+    summaryLine([]),
+    '0 mutations: 0 caught by a fixed test, 0 caught by property tests only, ' +
+      '0 survived, 0 did not complete, 0 stale. 0 slow (more than 3 times the baseline run).',
+  );
+});
+
+test('SLOW is reported, never a failure: it has no say in what passes', () => {
+  // What decides the exit code looks at verdicts only, and a slow catch is
+  // still a catch.
+  const rows = [
+    { verdict: 'caught', slow: true },
+    { verdict: 'caught', slow: true },
+  ] as const;
+  assert.equal(allCaught(rows.map((row) => row.verdict)), true);
+  assert.equal(allCaught.length, 1);
+  assert.match(summaryLine(rows), /2 caught by a fixed test.* 2 slow /);
 });
 
 test('the run before any mutation must pass outright', () => {

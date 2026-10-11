@@ -16,7 +16,7 @@ From the repo root:
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
 - `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About seven minutes. It needs a clean working tree and prints the commit it swept. Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About seven minutes. It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.

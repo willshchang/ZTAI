@@ -32,12 +32,15 @@ import {
   EXTRA_FILES,
   TEST_TIMEOUT_MS,
   allCaught,
+  formatTime,
   isCleanRun,
+  isSlow,
   judge,
   suiteFolder,
+  summaryLine,
   testArgs,
 } from './judge.ts';
-import type { Judged, Suite, TestRun, Verdict } from './judge.ts';
+import type { Judged, Suite, TestRun } from './judge.ts';
 import { MUTATIONS } from './mutations.ts';
 import type { Mutation } from './mutations.ts';
 
@@ -53,6 +56,15 @@ const LEFT_OUT = [
 
 interface Row extends Judged {
   readonly mutation: Mutation;
+  // How long the test run took, and whether that is SLOW next to the
+  // baseline run of the same tests.
+  readonly ms: number;
+  readonly slow: boolean;
+}
+
+interface Timed {
+  readonly run: TestRun;
+  readonly ms: number;
 }
 
 function git(...args: string[]): string {
@@ -79,19 +91,23 @@ function makeCopy(): void {
   }
 }
 
-// Runs one suite of tests inside the copy, with a time limit.
-function runTests(suite: Suite): TestRun {
+// Runs one suite of tests inside the copy, with a time limit, and times it.
+// https://nodejs.org/api/perf_hooks.html#performancenow
+function runTests(suite: Suite): Timed {
+  const started = performance.now();
   const result = spawnSync(process.execPath, testArgs(suite), {
     cwd: join(COPY, suiteFolder(suite)),
     encoding: 'utf8',
     timeout: TEST_TIMEOUT_MS,
   });
+  const ms = performance.now() - started;
   const timedOut =
     result.error !== undefined && (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
-  return { output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`, timedOut };
+  return { run: { output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`, timedOut }, ms };
 }
 
-function sweepOne(mutation: Mutation): Row {
+function sweepOne(mutation: Mutation, baselines: ReadonlyMap<Suite, number>): Row {
+  const suite = mutation.suite ?? 'engine';
   const real = join(ROOT, mutation.file);
   const copy = join(COPY, mutation.file);
   const applied = applyMutation(readFileSync(real, 'utf8'), mutation.find, mutation.replace);
@@ -101,17 +117,29 @@ function sweepOne(mutation: Mutation): Row {
       verdict: 'STALE',
       detail: `the text to find occurs ${applied.found} times`,
       failed: 0,
+      ms: 0,
+      slow: false,
     };
   }
-  let run: TestRun;
+  let timed: Timed;
   try {
     writeFileSync(copy, applied.text);
-    run = runTests(mutation.suite ?? 'engine');
+    timed = runTests(suite);
   } finally {
     // Back from the real tree, which nothing here ever writes to.
     copyFileSync(real, copy);
   }
-  return { mutation, ...judge(run) };
+  return {
+    mutation,
+    ...judge(timed.run),
+    ms: timed.ms,
+    slow: isSlow(timed.ms, baselines.get(suite) ?? 0),
+  };
+}
+
+// The time an entry took, with the SLOW mark when it earned it.
+function timeOf(row: Row): string {
+  return `${formatTime(row.ms)}${row.slow ? ' SLOW' : ''}`;
 }
 
 function cell(text: string): string {
@@ -147,50 +175,61 @@ function main(): number {
   say(`${chosen.length} of ${MUTATIONS.length} mutations, in a copy under ${relative(ROOT, COPY)}${sep}`);
   makeCopy();
   const rows: Row[] = [];
+  // How long each suite takes before any mutation: what SLOW is measured
+  // against.
+  const baselines = new Map<Suite, number>();
   try {
     for (const suite of suites) {
-      if (!isCleanRun(runTests(suite))) {
+      const baseline = runTests(suite);
+      if (!isCleanRun(baseline.run)) {
         console.error(`The ${suite} tests do not pass before any mutation. Nothing was swept.`);
         return 1;
       }
+      baselines.set(suite, baseline.ms);
+      say(`Baseline run of the ${suite} tests: ${formatTime(baseline.ms)}`);
     }
     for (const mutation of chosen) {
-      const row = sweepOne(mutation);
+      const row = sweepOne(mutation, baselines);
       rows.push(row);
-      say(`${row.verdict.padEnd(19)} ${mutation.id.padEnd(5)} ${mutation.what}  [${row.detail}]`);
+      say(
+        `${row.verdict.padEnd(19)} ${mutation.id.padEnd(5)} ${timeOf(row).padEnd(12)} ${mutation.what}  [${row.detail}]`,
+      );
     }
   } finally {
     removeCopy();
   }
 
-  const count = (verdict: Verdict): number =>
-    rows.filter((row) => row.verdict === verdict).length;
-  const summary =
-    `${rows.length} mutations: ${count('caught')} caught by a fixed test, ` +
-    `${count('property tests only')} caught by property tests only, ` +
-    `${count('SURVIVED')} survived, ${count('DID NOT COMPLETE')} did not complete, ` +
-    `${count('STALE')} stale.`;
+  const summary = summaryLine(rows);
+  const baselineNote = [...baselines]
+    .map(([suite, ms]) => `${suite} tests ${formatTime(ms)}`)
+    .join(', ');
 
   if (markdown) {
-    console.log(`Sweep of commit \`${commit}\`. ${summary}`);
+    console.log(`Sweep of commit \`${commit}\`. ${summary} Baseline run: ${baselineNote}.`);
     console.log('');
-    console.log('| # | File | Mutation | Result | Tests | First failing test |');
-    console.log('|---|---|---|---|---|---|');
+    console.log('| # | File | Mutation | Result | Time | Tests | First failing test |');
+    console.log('|---|---|---|---|---|---|---|');
     for (const row of rows) {
       const { id, file, what } = row.mutation;
       console.log(
-        `| ${id} | \`${file}\` | ${cell(what)} | ${row.verdict} | ${row.failed} | ${cell(row.detail)} |`,
+        `| ${id} | \`${file}\` | ${cell(what)} | ${row.verdict} | ${timeOf(row)} | ${row.failed} | ${cell(row.detail)} |`,
       );
     }
   } else {
     console.log('');
     console.log(summary);
+    for (const row of rows.filter((one) => one.slow)) {
+      console.log(`SLOW ${row.mutation.id}: ${formatTime(row.ms)}  [${row.detail}]`);
+    }
+    console.log(`Baseline run: ${baselineNote}`);
     console.log(`Commit ${commit}`);
   }
   if (existsSync(COPY)) {
     console.error(`The copy at ${COPY} could not be removed.`);
     return 1;
   }
+  // SLOW never changes the exit code: how long a run takes depends on the
+  // machine.
   return allCaught(rows.map((row) => row.verdict)) ? 0 : 1;
 }
 

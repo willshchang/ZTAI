@@ -159,4 +159,15 @@ The reviewer reran commit `1be7d8b` on Linux: 367 and 98 tests pass, the sweep e
 - **J1 was caught only by the time limit on Linux.** J1 removes the reporter flag. The test that runs Node the way the sweep does took its arguments from `testArgs('engine')`; with the flag gone, the second argument was the engine's test glob, so the inner run started the whole suite, that test included, again and again until the 180 second limit. So the entry was caught, but for the wrong reason and slowly. On Windows the same entry was reported under the name of another test, which is why I did not see it.
 - **The fix:** the test checks the two arguments before it starts anything, and the inner run has a limit of its own, 30 seconds. J1 now fails by name: the whole run for that one entry, baseline included, takes 5 seconds here.
 
+### A time for every entry, and the SLOW mark
+
+The reviewer confirmed the J1 fix on Linux at `6c8d691`: caught by name in 14 seconds including the baseline, 367 tests pass. Will then aligned on the open item that finding pointed at, on 2026-10-11: the sweep showed which test failed first and not how long an entry took, so a catch for the wrong reason looked like a clean one.
+
+- **Every entry shows how long its test run took,** in the console output and in the Markdown table.
+- **An entry is SLOW when it takes more than 3 times the baseline run,** the run of the same tests before any mutation. Each suite (the engine tests, the hook tests) has its own baseline. Exactly 3 times is not slow.
+- **SLOW is counted in the summary line** and each slow entry is listed again under it.
+- **SLOW is reported, not a failure.** The exit code is unchanged, because how long a run takes depends on the machine. With no usable baseline nothing is called slow.
+- **The rule is in `judge.ts`** (`SLOW_FACTOR`, `isSlow`, `formatTime`, `summaryLine`), with tests. Entries L1 to L5 break it.
+- The time is measured in the runner with `performance.now()` around the child process. The runner is not policy code, so the purity rules don't apply to it.
+
 A lesson for later entries, also true of StrykerJS when it comes: a test that starts a child process from a value under test needs to check that value first, or a mutation can turn it into a loop.

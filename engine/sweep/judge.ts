@@ -107,6 +107,44 @@ export function allCaught(verdicts: readonly Verdict[]): boolean {
   return verdicts.every((verdict) => verdict === 'caught');
 }
 
+// An entry is SLOW when its test run takes more than this many times the
+// baseline run (the same tests, before any mutation). A catch that takes
+// that long is usually a catch for the wrong reason: a test that loops or
+// waits until something stops it, where a named assertion should have
+// failed at once.
+export const SLOW_FACTOR = 3;
+
+// SLOW is reported and counted, never a failure: how long a run takes
+// depends on the machine, so it must not decide the exit code. Without a
+// usable baseline nothing is called slow.
+export function isSlow(elapsedMs: number, baselineMs: number): boolean {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(baselineMs) || baselineMs <= 0) return false;
+  return elapsedMs > SLOW_FACTOR * baselineMs;
+}
+
+// A time for a person to read: seconds with one decimal.
+export function formatTime(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+export interface Counted {
+  readonly verdict: Verdict;
+  readonly slow: boolean;
+}
+
+// The one line that says how a sweep went.
+export function summaryLine(rows: readonly Counted[]): string {
+  const count = (verdict: Verdict): number =>
+    rows.filter((row) => row.verdict === verdict).length;
+  const slow = rows.filter((row) => row.slow).length;
+  return (
+    `${rows.length} mutations: ${count('caught')} caught by a fixed test, ` +
+    `${count('property tests only')} caught by property tests only, ` +
+    `${count('SURVIVED')} survived, ${count('DID NOT COMPLETE')} did not complete, ` +
+    `${count('STALE')} stale. ${slow} slow (more than ${SLOW_FACTOR} times the baseline run).`
+  );
+}
+
 // Before any mutation the tests must simply pass.
 export function isCleanRun(run: TestRun): boolean {
   return !run.timedOut && FAIL_COUNT.exec(run.output)?.[1] === '0';
