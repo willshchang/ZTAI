@@ -19,4 +19,48 @@ export default defineConfig(
     files: ['**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Policy is a pure function: no clock, no random numbers, no network,
+    // no timers, no code built from text (ADR 0003, threat model E8). These
+    // rules look at how a name is used, so a word in a comment or in a
+    // message for a person is fine, and an alias such as `const p = process`
+    // is still caught. The text scan in
+    // engine/test/unit/policy/purity.test.ts stays as a second net.
+    // https://eslint.org/docs/latest/rules/no-restricted-globals
+    files: ['engine/src/policy/**/*.ts', 'engine/src/directory/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'process',
+          'globalThis',
+          'global',
+          'Date',
+          'fetch',
+          'performance',
+          'crypto',
+          'setTimeout',
+          'setInterval',
+          'setImmediate',
+          'queueMicrotask',
+          'require',
+          'XMLHttpRequest',
+          'WebSocket',
+        ].map((name) => ({ name, message: 'Policy must stay pure (ADR 0003).' })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'Math', property: 'random', message: 'Policy must stay pure (ADR 0003).' },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        { selector: 'ImportExpression', message: 'No dynamic import in policy (ADR 0003).' },
+        { selector: 'AwaitExpression', message: 'Policy is synchronous (ADR 0003).' },
+        { selector: ':function[async=true]', message: 'Policy is synchronous (ADR 0003).' },
+      ],
+      'no-eval': 'error',
+      'no-implied-eval': 'error',
+      'no-new-func': 'error',
+    },
+  },
 );

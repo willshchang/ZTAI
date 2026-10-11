@@ -21,12 +21,15 @@ export function combine(outcomes: readonly Outcome[], paused: unknown): Outcome 
   let winner: Outcome | undefined;
   let winnerRank = -1;
   for (const outcome of outcomes) {
-    const rank = STRICTNESS.get(outcome.tier);
+    // Each outcome is read once, into a copy; the copy is what is ranked
+    // and what is returned.
+    const { tier, rule } = outcome;
+    const rank = STRICTNESS.get(tier);
     // A tier this code doesn't know can't be ranked, so it is refused.
     if (rank === undefined) return { tier: 'blocked', rule: RULE_UNKNOWN_TIER };
     // On a tie the first outcome keeps the rule name.
     if (rank > winnerRank) {
-      winner = outcome;
+      winner = { tier, rule };
       winnerRank = rank;
     }
   }

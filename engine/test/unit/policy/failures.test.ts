@@ -20,7 +20,7 @@ const POLICY_ERROR = {
   tier: 'blocked',
   rule: 'blocked_type_policy_error',
   notice:
-    "We couldn't process this request because of a technical issue. It has been reported.",
+    "This request couldn't be completed because of a technical issue. It has been reported.",
   fired: ['blocked_type_policy_error'],
   route: 'none',
   team: null,

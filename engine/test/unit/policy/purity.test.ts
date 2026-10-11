@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
+import { NOTICES, TIER_NOTICES } from '../../../src/policy/base.ts';
+
 const SRC = join(import.meta.dirname, '..', '..', '..', 'src');
 const PURE_FOLDERS = ['policy', 'directory'];
 
@@ -21,9 +23,7 @@ const PURE_FOLDERS = ['policy', 'directory'];
 const BANNED: readonly (readonly [string, RegExp])[] = [
   ['Date', /\bDate\b/],
   ['Math.random', /\bMath\s*\.\s*random\b/],
-  // The Node global in use (process.env, process["env"]), not the plain
-  // word: a requester notice says "we couldn't process this request".
-  ['process', /\bprocess\s*[.[]/],
+  ['process', /\bprocess\b/],
   ['fetch', /\bfetch\b/],
   ['await', /\bawait\b/],
   ['async', /\basync\b/],
@@ -108,6 +108,22 @@ test('nothing under policy or directory trips the scan', () => {
   assert.deepEqual(scan(SRC, PURE_FOLDERS, PURE_FILES), []);
 });
 
+test('no notice or message for a person holds a banned word', () => {
+  // The scan reads the source, so it already covers these texts. This says
+  // it out loud: a text for a person must be worded around the list, never
+  // the other way round.
+  const texts = [...Object.values(NOTICES), ...Object.values(TIER_NOTICES)];
+  const source = readFileSync(join(SRC, 'policy', 'base.ts'), 'utf8');
+  for (const quoted of source.matchAll(/^ {2}\w+: (["'])(.+)\1,$/gm)) texts.push(quoted[2] ?? '');
+  assert.ok(texts.length >= 20);
+  assert.ok(texts.includes("You can't approve your own request"));
+  for (const text of texts) {
+    for (const [word, pattern] of BANNED) {
+      assert.equal(pattern.test(text), false, `"${text}" holds ${word}`);
+    }
+  }
+});
+
 test('policy does import canonical JSON, and only the named exception lets it', () => {
   // Without the exception the same scan reports that one import and
   // nothing else.
@@ -135,7 +151,7 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'const a = Date.now();',
       'const b = new Date();',
       'const c = Math.random();',
-      'const d = process.env.X; const d2 = process ["env"];',
+      'const d = process;',
       "const e = fetch('https://example.test');",
       'const f = await g();',
       'async function h() {}',
@@ -252,7 +268,6 @@ test('ordinary words and allowed imports do not trip it', () => {
     const lines = [
       '// update the candidate, evaluate the request, then validate it',
       '// a date, a processed list, a fetched snapshot, awaiting nothing',
-      'const notice = "We could not process this request";',
       'const updated = evaluateWithBase(mandate);',
       'const important = requirement(reimport);',
       "import type { Request } from '../request/types.ts';",

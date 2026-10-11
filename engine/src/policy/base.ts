@@ -64,17 +64,17 @@ const TIERS: readonly string[] = ['auto_approve', 'escalation', 'blocked'];
 // So an unknown requester is not told it is unknown, a type that does not
 // exist reads the same as one an agent may not ask for, and all three
 // on_behalf_of rules read the same.
-const NOT_PROCESSED = "This request can't be processed.";
+const NOT_COMPLETED = "This request can't be completed.";
 const NOT_AVAILABLE = "This request type isn't available.";
 const NO_ON_BEHALF_OF = "On behalf of isn't allowed for this request.";
 const TECHNICAL =
-  "We couldn't process this request because of a technical issue. It has been reported.";
+  "This request couldn't be completed because of a technical issue. It has been reported.";
 const WAITING = 'This request is waiting for a decision.';
 
 export const NOTICES: Readonly<Record<string, string>> = Object.freeze({
   [RULES.invalid_request]: "This request isn't in a format the engine accepts.",
-  [RULES.unknown_requester]: NOT_PROCESSED,
-  [RULES.agent_no_owner]: NOT_PROCESSED,
+  [RULES.unknown_requester]: NOT_COMPLETED,
+  [RULES.agent_no_owner]: NOT_COMPLETED,
   [RULES.unknown_type]: NOT_AVAILABLE,
   [RULES.type_not_allowed_for_agent]: NOT_AVAILABLE,
   [RULES.person_on_behalf_of]: NO_ON_BEHALF_OF,
@@ -147,44 +147,114 @@ interface Lookups {
   owners(step: FactsStep): readonly string[];
 }
 
+// What a snapshot answers for a directory answer of the wrong shape.
+const WRONG_SHAPE: unique symbol = Symbol('wrong shape');
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// A frozen copy of a list of ids. The copy is made first and the copy is
+// what gets checked, so what was checked is what is used.
+function idList(value: unknown): readonly string[] | typeof WRONG_SHAPE {
+  if (!Array.isArray(value)) return WRONG_SHAPE;
+  const copy: unknown[] = [...value];
+  if (!copy.every((id) => typeof id === 'string')) return WRONG_SHAPE;
+  return Object.freeze(copy as string[]);
+}
+
+// Read once. Within one evaluation every fact is read from the directory a
+// single time and kept as a frozen copy: the directory itself, each of its
+// four methods, each person, agent and team that is asked about, and each
+// field of an answer. A check and the use that follows it always see the
+// same value, even if the directory would answer differently when asked
+// again.
 function lookupsOf(facts: Facts): Lookups {
-  const attempt = <T>(step: FactsStep, read: () => T, wellFormed: (value: T) => boolean): T => {
-    let value: T;
-    let shaped: boolean;
+  let source: Directory | undefined;
+  let unreadable: unknown;
+  try {
+    const { directory } = facts;
+    source = {
+      person: directory.person.bind(directory),
+      agent: directory.agent.bind(directory),
+      teamMembers: directory.teamMembers.bind(directory),
+      tenantOwners: directory.tenantOwners.bind(directory),
+    };
+  } catch (cause) {
+    // Reported by the first lookup, with its step.
+    unreadable = cause;
+  }
+  const from = (): Directory => {
+    if (source === undefined) throw unreadable;
+    return source;
+  };
+  const attempt = <T>(
+    step: FactsStep,
+    read: (directory: Directory) => unknown,
+    snapshot: (raw: unknown) => T | typeof WRONG_SHAPE,
+  ): T => {
+    let value: T | typeof WRONG_SHAPE;
     try {
-      value = read();
-      // Checking the answer can fail too (an answer that throws when it is
+      // Copying the answer can fail too (an answer that throws when it is
       // looked at), so it sits inside the same guard.
-      shaped = wellFormed(value);
+      value = snapshot(read(from()));
     } catch (cause) {
       throw new PolicyFactsError(step, cause);
     }
     // An answer of the wrong shape is a failed lookup too.
-    if (!shaped) {
+    if (value === WRONG_SHAPE) {
       throw new PolicyFactsError(step, new TypeError('the directory answer has the wrong shape'));
     }
     return value;
   };
-  const isFact = (value: unknown): boolean =>
-    value === undefined ||
-    (typeof value === 'object' && value !== null && !Array.isArray(value));
-  const isIds = (value: unknown): boolean =>
-    Array.isArray(value) && value.every((id) => typeof id === 'string');
+  // Asks once per key and remembers the answer for the rest of the call.
+  const once = <T>(seen: Map<string, T>, key: string, ask: () => T): T => {
+    if (seen.has(key)) return seen.get(key) as T;
+    const answer = ask();
+    seen.set(key, answer);
+    return answer;
+  };
+
+  const personCopy = (raw: unknown): PersonFact | undefined | typeof WRONG_SHAPE => {
+    if (raw === undefined) return undefined;
+    if (!isRecord(raw)) return WRONG_SHAPE;
+    const { id, roles, pending_cap } = raw;
+    return Object.freeze({
+      id,
+      roles: Array.isArray(roles) ? Object.freeze([...(roles as unknown[])]) : roles,
+      pending_cap,
+    }) as PersonFact;
+  };
+  const agentCopy = (raw: unknown): AgentFact | undefined | typeof WRONG_SHAPE => {
+    if (raw === undefined) return undefined;
+    if (!isRecord(raw)) return WRONG_SHAPE;
+    const { id, owner, allowed_types, pending_cap } = raw;
+    const allowed = idList(allowed_types);
+    if (allowed === WRONG_SHAPE) return WRONG_SHAPE;
+    if (owner !== undefined && typeof owner !== 'string') return WRONG_SHAPE;
+    return Object.freeze({
+      id,
+      ...(owner === undefined ? {} : { owner }),
+      allowed_types: allowed,
+      pending_cap,
+    }) as AgentFact;
+  };
+  const teamCopy = (raw: unknown): readonly string[] | undefined | typeof WRONG_SHAPE =>
+    raw === undefined ? undefined : idList(raw);
+
+  const people = new Map<string, PersonFact | undefined>();
+  const agents = new Map<string, AgentFact | undefined>();
+  const teams = new Map<string, readonly string[] | undefined>();
+  const owners = new Map<string, readonly string[]>();
   return {
-    person: (step, id) => attempt(step, () => facts.directory.person(id), isFact),
+    person: (step, id) =>
+      once(people, id, () => attempt(step, (directory) => directory.person(id), personCopy)),
     agent: (step, id) =>
-      attempt(
-        step,
-        () => facts.directory.agent(id),
-        (value) => value === undefined || (isFact(value) && isIds(value.allowed_types)),
-      ),
+      once(agents, id, () => attempt(step, (directory) => directory.agent(id), agentCopy)),
     team: (step, team) =>
-      attempt(
-        step,
-        () => facts.directory.teamMembers(team),
-        (value) => value === undefined || isIds(value),
-      ),
-    owners: (step) => attempt(step, () => facts.directory.tenantOwners(), isIds),
+      once(teams, team, () => attempt(step, (directory) => directory.teamMembers(team), teamCopy)),
+    owners: (step) =>
+      once(owners, 'owners', () => attempt(step, (directory) => directory.tenantOwners(), idList)),
   };
 }
 
@@ -219,15 +289,22 @@ function deepFreeze<T>(value: T): T {
 // (request/validate.ts). The reason is not picked and not even read, so
 // nothing after this line can see it.
 //
-// No code of the caller's runs here. A getter is refused, not called.
-// params is copied through canonical JSON, which refuses anything it can't
-// write one way only (a float, undefined, a function, an object that is
-// not plain) and converts nothing (ADR 0006). The copy is frozen, so a type
-// policy can't change the request it is judging.
+// Read once. Every field is read a single time, here, and the frozen copy
+// this returns is the only thing the registry and the rules look at
+// afterwards. The registry picks the type policy from this copy's type, so
+// the type that picks the policy and the type the rules check can never
+// differ.
 //
-// Anything that goes wrong while reading counts as "not the shape": a
-// request built as a Proxy can throw from inside, and that is refused like
-// the rest instead of escaping.
+// A getter is refused, not called, and no method of the request is called
+// (no toJSON). params is copied through canonical JSON, which refuses
+// anything it can't write one way only (a float, undefined, a function, an
+// object that is not plain) and converts nothing (ADR 0006). The copy is
+// frozen, so a type policy can't change the request it is judging.
+//
+// One kind of caller code can still run: the traps of a request built as a
+// Proxy, when its fields are looked at. They can't change the outcome after
+// the read, because nothing is read twice, and a trap that throws counts as
+// "not the shape" like anything else that goes wrong while reading.
 export function toPolicyInput(request: unknown): PolicyInput | undefined {
   try {
     return pickPolicyInput(request);
@@ -351,19 +428,20 @@ function readTypeOutcome(answer: unknown): TypeOutcome | undefined {
   if (tier !== 'blocked' || team !== undefined) {
     if (typeof team !== 'string' || !NAME_PATTERN.test(team)) return undefined;
   }
+  // The list is copied first and the copy is what gets checked and used.
+  let named: readonly string[] = [];
   if (subjects !== undefined) {
-    if (
-      !Array.isArray(subjects) ||
-      !subjects.every((id) => typeof id === 'string' && ID_PATTERN.test(id))
-    ) {
+    const copy = idList(subjects);
+    if (copy === WRONG_SHAPE || !copy.every((id) => ID_PATTERN.test(id))) {
       return undefined;
     }
+    named = copy;
   }
   return {
     tier: tier as Tier,
     rule,
     ...(team === undefined ? {} : { team }),
-    subjects: subjects === undefined ? [] : [...(subjects as string[])],
+    subjects: named,
   };
 }
 
@@ -560,16 +638,21 @@ function frozen(result: Omit<PolicyResult, 'notice'>): PolicyResult {
 // One evaluation. policy is undefined when the registry doesn't know the
 // request type. paused is the kill switch input (see combine).
 //
-// It returns a result for every request, however badly formed, and for a
-// type policy that throws. The one thing it lets out is PolicyFactsError,
-// when the directory itself fails.
+// input is the one copy of the request, made by toPolicyInput, or undefined
+// if the request was not the validator's shape. The request itself never
+// comes in here, so nothing can read it a second time.
+//
+// It returns a result for every input, and for a type policy that throws.
+// The one thing it lets out is PolicyFactsError, when the directory itself
+// fails.
 export function evaluateWithBase(
-  policy: TypePolicy | undefined,
-  request: unknown,
+  given: TypePolicy | undefined,
+  input: PolicyInput | undefined,
   facts: Facts,
   paused: unknown,
 ): PolicyResult {
-  const input = toPolicyInput(request);
+  // A policy for another type than the one on the input is no policy.
+  const policy = given !== undefined && given.type === input?.type ? given : undefined;
   if (input === undefined) {
     // No friction flag: a malformed request is the sender's doing, and a
     // report per bad request would let anyone flood the record (threat
@@ -658,15 +741,17 @@ function refuse(code: MayDecideCode): MayDecideResult {
 // Like evaluateWithBase, it answers for any input and lets out only
 // PolicyFactsError.
 export function mayDecideWithBase(
-  policy: TypePolicy | undefined,
-  request: unknown,
+  given: TypePolicy | undefined,
+  input: PolicyInput | undefined,
   decider: unknown,
   facts: Facts,
 ): MayDecideResult {
-  const input = toPolicyInput(request);
   if (input === undefined) return refuse('not_entitled');
+  const policy = given !== undefined && given.type === input.type ? given : undefined;
+  // The decider is read once too: its kind, then its id.
+  const deciderKind = ownData(decider, 'kind');
   const deciderId = ownData(decider, 'id');
-  if (ownData(decider, 'kind') !== 'person') return refuse('decider_is_agent');
+  if (deciderKind !== 'person') return refuse('decider_is_agent');
   // An id that is not the shape of an id is never sent to the directory.
   if (typeof deciderId !== 'string' || !ID_PATTERN.test(deciderId)) {
     return refuse('decider_unknown');

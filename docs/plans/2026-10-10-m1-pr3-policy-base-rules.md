@@ -379,11 +379,11 @@ A fresh session reviewed PR 7 and Will aligned the findings on 2026-10-10. Eight
 
    | Rule | Notice |
    |---|---|
-   | `blocked_unknown_requester`, `blocked_agent_no_owner` | This request can't be processed. |
+   | `blocked_unknown_requester`, `blocked_agent_no_owner` | This request can't be completed. (First approved as "can't be processed"; reworded in the second review, below.) |
    | `blocked_invalid_request` | This request isn't in a format the engine accepts. |
    | `blocked_unknown_type`, `blocked_type_not_allowed_for_agent` | This request type isn't available. |
    | the three `on_behalf_of` rules | On behalf of isn't allowed for this request. |
-   | `blocked_type_policy_error`, `blocked_invalid_type_outcome`, `blocked_unknown_team`, `blocked_no_outcome`, `blocked_unknown_tier` | We couldn't process this request because of a technical issue. It has been reported. |
+   | `blocked_type_policy_error`, `blocked_invalid_type_outcome`, `blocked_unknown_team`, `blocked_no_outcome`, `blocked_unknown_tier` | This request couldn't be completed because of a technical issue. It has been reported. |
    | `blocked_no_eligible_decider` | This request can't be decided. It has been reported. |
    | a type policy's own blocked rule | This request isn't allowed by policy. |
    | any escalation | This request is waiting for a decision. |
@@ -435,3 +435,45 @@ Known limits after this round:
 - **`PolicyFactsError.cause` is the directory's own error and may hold an id.** The message never does. PR 8 must not log the cause blindly (noted in the M1 plan).
 - **State kept outside a decider** is caught by tripwires only (item 5).
 - **A type policy file can be imported and called directly** (PR 4 note, unchanged).
+
+### After the second review of PR 7
+
+The review chat found one Important (Security) issue in the review fixes, and Will settled the four open items. A short plan was shown in chat and built in the same turn (a small, fully specified fix).
+
+**Important (Security), fixed: the request's type was read twice.** The registry read `type` to pick the type policy, and `toPolicyInput` read it again for the rules. A request built as a Proxy answered differently each time. Two cases the reviewer proved: agent `a-narrow` (allowed `standard_access` only) got an auto-approval under `any_team`, and a person got an auto-approval on a type that doesn't exist. My fault: the item 1 fix of the first review added the second read.
+
+- **Read once.** The registry calls `toPolicyInput` first and picks the policy from `input.type`. `evaluateWithBase` and `mayDecideWithBase` now take that one frozen copy, never the request, so nothing can read the request again. As a second layer, they refuse a policy whose type differs from the input's.
+- **Regression tests** (`read-once.test.ts`) for `evaluate` and `mayDecide`, with a Proxy whose type changes on each read: for every order of answers the result must equal the result for a plain request of the first answer, and `type` must be read exactly once. Both reported cases are tested by name.
+- **The comment was wrong.** "No code of the caller's runs here" is not true of a Proxy: its traps run when a field is looked at. The comment now says what holds: no getter and no method of the request is called, nothing is read twice, and a trap that throws is refused.
+
+**The same rule applied to the whole policy path.** Will asked for every other double read to be found. What was found and changed:
+
+| Where | What was read more than once | Now |
+|---|---|---|
+| The facts object | `facts.directory`, on every lookup | Read once per call, with its four methods |
+| The directory | The same person, agent or team asked about several times (the requester's agent entry once per candidate) | Asked once per id per call, the answer kept |
+| A directory answer | `owner` and `allowed_types` of an agent, read at the check and again at the removal | Copied once into a frozen object |
+| A list of ids (team members, owners, a type policy's subjects) | Checked, then copied | Copied, then the copy is checked and used |
+| `combine` | An outcome's `tier`, at the ranking and at the return | Read once into a copy |
+| `loadPolicyCommit` | "Is it there", then "what is it" | One look answers both |
+| The static directory | Each field of its data, at the check and at the copy | Read once into a local value; the copy is what is checked and stored |
+
+Already read once, and now tested as such: the other fields of a request, a decider, the engine state, and the fields of a type policy's answer. The case that mattered most among these is the agent's owner: a directory that named a different owner on a second ask would have left the real owner on the list of deciders.
+
+**Notices reworded** (Will, 2026-10-10), so no text for a person holds a word the purity scan bans:
+
+- `blocked_unknown_requester`, `blocked_agent_no_owner`: "This request can't be completed."
+- The technical one: "This request couldn't be completed because of a technical issue. It has been reported."
+
+Every notice and every `mayDecide` message was checked against the full banned list; a test now does the same.
+
+**The four open items, as Will decided them:**
+
+1. **Outage alert: M1b, with the Entra adapter.** A must-have for the M1b plan and a line in proposal B4. The "not scheduled yet" row in C1 is gone.
+2. **The sweep script: a separate follow-up PR.** Not in this PR. Noted in the M1 plan.
+3. **The `process` rule.** The narrowed text rule is replaced by ESLint rules scoped to `engine/src/policy/` and `engine/src/directory/`: `no-restricted-globals` (`process`, `globalThis`, `Date`, `fetch`, `performance`, `crypto`, the timers, `require` and a few more), `no-restricted-properties` for `Math.random`, `no-restricted-syntax` for a dynamic import, `await` and an `async` function, plus `no-eval`, `no-implied-eval` and `no-new-func`. They look at how a name is used, so an alias such as `const p = process` is caught and a word in a comment is not. A test (`lint-rules.test.ts`) runs them on sample code and on the real files. The text scan stays as a second net, with the strict word `process` back. https://eslint.org/docs/latest/rules/no-restricted-globals
+4. **Policy does not repeat the validator's checks.** A drift note for PR 8: the registry is reachable only through intake, which validates first, with a test.
+
+**Counts after this round.** Tests: 344 (323 before). Sweep: 184 mutations, all 184 fail a test; this replaces the count of 162 above. 22 are new (X1 to X22). Two of the new ones did not fail a test on the first run: one had a stale search text, and one (a person's roles not copied from a directory answer) had no test, which was added.
+
+**One verifier run** on this fix; its findings are in the section below.

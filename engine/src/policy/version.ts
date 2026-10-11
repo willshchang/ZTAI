@@ -37,10 +37,14 @@ export function loadPolicyCommit(
   variables: Readonly<Record<string, string | undefined>>,
 ): string {
   const readable = typeof variables === 'object' && variables !== null;
+  // Read once, as the object's own plain value: one look answers both "is
+  // it there" and "what is it". An inherited value or a getter counts as
+  // missing.
+  const property = readable
+    ? Object.getOwnPropertyDescriptor(variables, POLICY_COMMIT_VARIABLE)
+    : undefined;
   const value: unknown =
-    readable && Object.hasOwn(variables, POLICY_COMMIT_VARIABLE)
-      ? variables[POLICY_COMMIT_VARIABLE]
-      : undefined;
+    property !== undefined && 'value' in property ? property.value : undefined;
   return parsePolicyCommit(value);
 }
 

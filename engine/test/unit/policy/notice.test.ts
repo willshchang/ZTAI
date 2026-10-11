@@ -14,11 +14,11 @@ import type { PolicyResult } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
 import { BASE_DATA, NOT_PAUSED, PAUSED, REGISTRY, evaluate, facts, request, typePolicy } from './fixtures.ts';
 
-const NOT_PROCESSED = "This request can't be processed.";
+const NOT_COMPLETED = "This request can't be completed.";
 const NOT_AVAILABLE = "This request type isn't available.";
 const NO_ON_BEHALF_OF = "On behalf of isn't allowed for this request.";
 const TECHNICAL =
-  "We couldn't process this request because of a technical issue. It has been reported.";
+  "This request couldn't be completed because of a technical issue. It has been reported.";
 const WAITING = 'This request is waiting for a decision.';
 
 test('every rule code has a notice in the table', () => {
@@ -40,8 +40,8 @@ test('every rule code has a notice in the table', () => {
 test('the table holds exactly the approved texts', () => {
   assert.deepEqual(NOTICES, {
     blocked_invalid_request: "This request isn't in a format the engine accepts.",
-    blocked_unknown_requester: NOT_PROCESSED,
-    blocked_agent_no_owner: NOT_PROCESSED,
+    blocked_unknown_requester: NOT_COMPLETED,
+    blocked_agent_no_owner: NOT_COMPLETED,
     blocked_unknown_type: NOT_AVAILABLE,
     blocked_type_not_allowed_for_agent: NOT_AVAILABLE,
     blocked_person_on_behalf_of: NO_ON_BEHALF_OF,
@@ -65,8 +65,8 @@ test('the table holds exactly the approved texts', () => {
 
 test('each result carries the notice for the rule that set its tier', () => {
   const cases: readonly (readonly [Partial<Request>, string, string])[] = [
-    [{ requester: { kind: 'person', id: 'p-stranger' } }, 'blocked_unknown_requester', NOT_PROCESSED],
-    [{ requester: { kind: 'agent', id: 'a-orphan' } }, 'blocked_agent_no_owner', NOT_PROCESSED],
+    [{ requester: { kind: 'person', id: 'p-stranger' } }, 'blocked_unknown_requester', NOT_COMPLETED],
+    [{ requester: { kind: 'agent', id: 'a-orphan' } }, 'blocked_agent_no_owner', NOT_COMPLETED],
     [{ type: 'made_up' }, 'blocked_unknown_type', NOT_AVAILABLE],
     [{ requester: { kind: 'agent', id: 'a-narrow' } }, 'blocked_type_not_allowed_for_agent', NOT_AVAILABLE],
     [{ on_behalf_of: 'p-fin-1' }, 'blocked_person_on_behalf_of', NO_ON_BEHALF_OF],
@@ -91,13 +91,13 @@ test('each result carries the notice for the rule that set its tier', () => {
 
 test('an unknown requester is not told it is unknown', () => {
   const stranger = evaluate({ requester: { kind: 'person', id: 'p-stranger' } });
-  assert.equal(stranger.notice, NOT_PROCESSED);
+  assert.equal(stranger.notice, NOT_COMPLETED);
   assert.doesNotMatch(stranger.notice, /directory|unknown|not found|exist|known/i);
   // An unknown requester gets the same notice whatever else is wrong, so
   // the answer can't be used to find out which types or people exist.
   for (const changes of [{ type: 'made_up' }, { on_behalf_of: 'p-fin-1' }, { on_behalf_of: 'p-ghost' }]) {
     const result = evaluate({ ...changes, requester: { kind: 'person', id: 'p-stranger' } });
-    assert.equal(result.notice, NOT_PROCESSED);
+    assert.equal(result.notice, NOT_COMPLETED);
   }
 });
 

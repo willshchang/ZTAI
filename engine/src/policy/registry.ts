@@ -5,7 +5,7 @@
 // type can't be registered without the base rules, and a new type is
 // covered by them the day it is added.
 
-import { evaluateWithBase, mayDecideWithBase } from './base.ts';
+import { evaluateWithBase, mayDecideWithBase, toPolicyInput } from './base.ts';
 import { NAME_PATTERN } from './names.ts';
 import type { Facts, MayDecideResult, PolicyResult, TypePolicy } from './types.ts';
 
@@ -65,21 +65,23 @@ export function createRegistry(policies: readonly TypePolicy[]): Registry {
     byType.set(type, Object.freeze({ type, fallback, create: create.bind(policy) }));
   }
   const names: readonly string[] = Object.freeze([...byType.keys()]);
-  const policyFor = (request: unknown): TypePolicy | undefined => {
-    const type = ownValue(request, 'type');
-    return typeof type === 'string' ? byType.get(type) : undefined;
-  };
 
+  // Read once. The request is read a single time, by toPolicyInput, into a
+  // frozen copy. The type policy is picked from that copy's type and the
+  // base rules get the same copy, never the request. So the type that picks
+  // the policy is the type the rules check, whatever the request would say
+  // if it were asked again.
   return Object.freeze({
-    evaluate: (request: unknown, facts: Facts, state: unknown) =>
-      evaluateWithBase(
-        policyFor(request),
-        request,
-        facts,
-        ownValue(state, 'auto_approvals_paused'),
-      ),
-    mayDecide: (request: unknown, decider: unknown, facts: Facts) =>
-      mayDecideWithBase(policyFor(request), request, decider, facts),
+    evaluate: (request: unknown, facts: Facts, state: unknown) => {
+      const input = toPolicyInput(request);
+      const policy = input === undefined ? undefined : byType.get(input.type);
+      return evaluateWithBase(policy, input, facts, ownValue(state, 'auto_approvals_paused'));
+    },
+    mayDecide: (request: unknown, decider: unknown, facts: Facts) => {
+      const input = toPolicyInput(request);
+      const policy = input === undefined ? undefined : byType.get(input.type);
+      return mayDecideWithBase(policy, input, decider, facts);
+    },
     types: () => names,
   });
 }
