@@ -57,6 +57,9 @@ const BANNED: readonly (readonly [string, string])[] = [
   ["export const a = (() => 0)['constructor']('return this')();", 'no-restricted-syntax'],
   ['export const a = import.meta.url;', 'no-restricted-syntax'],
   ['export const a = import.meta.dirname;', 'no-restricted-syntax'],
+  ['export const a = Temporal.Now.instant();', 'no-restricted-globals'],
+  ['const t = Temporal; export const a = t.Now;', 'no-restricted-globals'],
+  ['export const a = AbortSignal.timeout(1);', 'no-restricted-globals'],
   ['export const a = Math.random();', 'no-restricted-properties'],
   ["export const a = eval('1');", 'no-eval'],
   ["export const a = new Function('return 1');", 'no-new-func'],
@@ -91,6 +94,8 @@ test('the words alone are fine: in a comment, a message or a name', async () => 
     '  }',
     '}',
     'export const words = { console: 1, Intl: 2, Promise: 3, constructor: 4 };',
+    '// a temporal order, an aborted signal',
+    'export const more = { Temporal: 1, AbortSignal: 2 };',
   ].join('\n');
   assert.deepEqual(await rulesFor(code, POLICY), []);
 });

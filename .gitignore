@@ -39,3 +39,8 @@ Thumbs.db
 
 # Private notes, kept locally
 _private/
+
+# The mutation sweep's working copy (npm run sweep). It is deleted at the
+# end of a run; a leftover means a run was cut off, and the next run
+# removes it.
+.sweep/

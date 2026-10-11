@@ -1,4 +1,5 @@
-// Every .ts file under engine/src and engine/test must be printable ASCII,
+// Every .ts file under engine/src, engine/test and engine/sweep must be
+// printable ASCII,
 // plus newline and tab. A tool that writes a file can turn a backslash-u
 // escape into the real character, and a hidden character in a test of the
 // fingerprint or the validator would be hard to see (CLAUDE.md, "Things
@@ -14,7 +15,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 
 const ENGINE = join(import.meta.dirname, '..', '..');
-const SCANNED_FOLDERS = ['src', 'test'];
+const SCANNED_FOLDERS = ['src', 'test', 'sweep'];
 const CLEAN_LINE = /^[\x20-\x7E\t]*$/;
 
 // Returns one "file:line" entry for each line that holds anything else.
