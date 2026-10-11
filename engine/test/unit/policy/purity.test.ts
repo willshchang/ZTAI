@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
-import { NOTICES, TIER_NOTICES } from '../../../src/policy/base.ts';
+import { MESSAGES, NOTICES, TIER_NOTICES } from '../../../src/policy/base.ts';
 
 const SRC = join(import.meta.dirname, '..', '..', '..', 'src');
 const PURE_FOLDERS = ['policy', 'directory'];
@@ -112,11 +112,16 @@ test('no notice or message for a person holds a banned word', () => {
   // The scan reads the source, so it already covers these texts. This says
   // it out loud: a text for a person must be worded around the list, never
   // the other way round.
-  const texts = [...Object.values(NOTICES), ...Object.values(TIER_NOTICES)];
-  const source = readFileSync(join(SRC, 'policy', 'base.ts'), 'utf8');
-  for (const quoted of source.matchAll(/^ {2}\w+: (["'])(.+)\1,$/gm)) texts.push(quoted[2] ?? '');
-  assert.ok(texts.length >= 20);
+  const texts = [
+    ...Object.values(NOTICES),
+    ...Object.values(TIER_NOTICES),
+    ...Object.values(MESSAGES),
+  ];
+  // 16 rule notices, 3 tier notices, 7 mayDecide messages.
+  assert.equal(texts.length, 26);
   assert.ok(texts.includes("You can't approve your own request"));
+  assert.ok(texts.includes("You can't decide this request"));
+  assert.ok(texts.includes("This request can't be completed."));
   for (const text of texts) {
     for (const [word, pattern] of BANNED) {
       assert.equal(pattern.test(text), false, `"${text}" holds ${word}`);

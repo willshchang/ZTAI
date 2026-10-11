@@ -261,6 +261,45 @@ test('a directory answer of the wrong shape is a failed lookup', () => {
   shape(() => REGISTRY.evaluate(request(), undefined as unknown as Facts, NOT_PAUSED), 'requester_lookup');
 });
 
+test('an agent whose owner is not an id has no owner: blocked, not a directory failure', () => {
+  const real = looseDirectory(BASE_DATA);
+  for (const owner of [null, 42, {}, ['p-it-1'], true]) {
+    const given = {
+      directory: {
+        ...real,
+        agent: (id: string) =>
+          id === 'a-jml'
+            ? { id, owner, allowed_types: ['finance_access'], pending_cap: 1 }
+            : real.agent(id),
+      },
+    } as unknown as Facts;
+    const result = REGISTRY.evaluate(request({ requester: AGENT }), given, NOT_PAUSED);
+    assert.equal(result.rule, 'blocked_agent_no_owner', String(owner));
+    assert.deepEqual(result.friction, [{ blocked_on: 'missing_fact', code: 'agent_owner' }]);
+    assert.equal(REGISTRY.mayDecide(request({ requester: AGENT }), DECIDER, given).allowed, false);
+  }
+});
+
+test('a directory that is missing a method is not a directory: the first lookup fails', () => {
+  const real = looseDirectory(BASE_DATA);
+  for (const missing of ['person', 'agent', 'teamMembers', 'tenantOwners'] as const) {
+    const partial: Record<string, unknown> = { ...real };
+    delete partial[missing];
+    const given = { directory: partial } as unknown as Facts;
+    // Even for a request that would never need the missing method.
+    assert.throws(
+      () => REGISTRY.evaluate(request(), given, NOT_PAUSED),
+      (error: unknown) => {
+        assert.ok(error instanceof PolicyFactsError);
+        assert.equal(error.step, 'requester_lookup');
+        assert.ok(error.cause instanceof TypeError);
+        return true;
+      },
+      missing,
+    );
+  }
+});
+
 test('the error never carries an id or a team name', () => {
   for (const [given, asked] of [
     [failingAt('person', 'p-intern'), request()],

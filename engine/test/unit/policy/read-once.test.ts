@@ -101,22 +101,77 @@ test('evaluate: a type that changes between reads is read once, and the first an
   }
 });
 
-test('evaluate: the two reported cases are blocked', () => {
+test('evaluate: the first reported case, an agent judged by the policy of another type, is blocked', () => {
   const agent = shifting(NARROW, ['any_team', 'standard_access']);
   const first = REGISTRY.evaluate(agent.asked, facts(), NOT_PAUSED);
   assert.equal(first.tier, 'blocked');
   assert.equal(first.rule, 'blocked_type_not_allowed_for_agent');
   assert.deepEqual(first.entitled, []);
+  assert.equal(agent.reads.get('type'), 1);
+});
 
-  const person = shifting(PERSON, ['made_up', 'standard_access']);
-  const second = REGISTRY.evaluate(person.asked, facts(), NOT_PAUSED);
-  assert.equal(second.tier, 'blocked');
-  assert.equal(second.rule, 'blocked_unknown_type');
+test('the second reported case: a policy is never run for a type other than the one it was picked for', () => {
+  // A result does not carry the type, so the type policy itself reports
+  // which type it was asked to judge. Before the fix the policy registered
+  // as real_type was picked on the first read and then handed a request
+  // whose type read made_up: an approval under a type that does not exist.
+  const judged: string[] = [];
+  const registry = createRegistry([
+    typePolicy('real_type', (input): TypeOutcome => {
+      judged.push(input.type);
+      return { tier: 'auto_approve', rule: 'real_type_auto', team: 'it' };
+    }),
+  ]);
+  const orders = [
+    ['real_type', 'made_up'],
+    ['real_type', 'made_up', 'real_type'],
+    ['real_type', 'any_team'],
+  ];
+  for (const types of orders) {
+    const forEvaluate = shifting(PERSON, types);
+    const result = registry.evaluate(forEvaluate.asked, facts(), NOT_PAUSED);
+    assert.equal(result.rule, 'real_type_auto');
+    assert.equal(forEvaluate.reads.get('type'), 1);
 
-  const swapped = shifting(PERSON, ['standard_access', 'made_up']);
-  const third = REGISTRY.evaluate(swapped.asked, facts(), NOT_PAUSED);
-  // Approved as standard_access, the type it was read as, and no other.
-  assert.equal(third.rule, 'standard_group_auto');
+    const forDecide = shifting(PERSON, types);
+    registry.mayDecide(forDecide.asked, DECIDER, facts());
+    assert.equal(forDecide.reads.get('type'), 1);
+  }
+  assert.equal(judged.length, orders.length * 2);
+  assert.deepEqual([...new Set(judged)], ['real_type']);
+
+  // The other way round: read as made_up, so no policy runs at all.
+  const before = judged.length;
+  const unknown = shifting(PERSON, ['made_up', 'real_type']);
+  assert.equal(registry.evaluate(unknown.asked, facts(), NOT_PAUSED).rule, 'blocked_unknown_type');
+  assert.equal(registry.mayDecide(shifting(PERSON, ['made_up', 'real_type']).asked, DECIDER, facts()).allowed, false);
+  assert.equal(judged.length, before);
+});
+
+test('the requester and params are read once too, field by field', () => {
+  const reads = new Map<string, number>();
+  const counting = <T extends object>(name: string, target: T): T =>
+    new Proxy(target, {
+      getOwnPropertyDescriptor(inner, key) {
+        const label = `${name}.${String(key)}`;
+        reads.set(label, (reads.get(label) ?? 0) + 1);
+        return Reflect.getOwnPropertyDescriptor(inner, key);
+      },
+    });
+  const asked = {
+    ...request(),
+    requester: counting('requester', { kind: 'person', id: 'p-intern' }),
+    params: counting('params', { group: 'finance-reports', user: 'p-fin-1' }),
+  };
+  const result = REGISTRY.evaluate(asked, facts(), NOT_PAUSED);
+  assert.equal(result.rule, 'finance_group_needs_finance');
+  assert.deepEqual(result.entitled, ['p-fin-2']);
+  assert.deepEqual([...reads.entries()].sort(), [
+    ['params.group', 1],
+    ['params.user', 1],
+    ['requester.id', 1],
+    ['requester.kind', 1],
+  ]);
 });
 
 test('mayDecide: a type that changes between reads is read once, and the first answer stands', () => {
@@ -214,6 +269,7 @@ test('the directory is asked about each id at most once in one evaluation', () =
 
     const forDecide = counting();
     REGISTRY.mayDecide(request(changes), { kind: 'person', id: 'p-it-1' }, forDecide.given);
+    assert.ok(forDecide.asks.size > 0);
     for (const [key, times] of forDecide.asks) assert.equal(times, 1, `mayDecide asked ${key} ${times} times`);
   }
 });

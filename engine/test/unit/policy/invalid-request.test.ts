@@ -1,7 +1,9 @@
 // A request that is not the shape the validator produces is blocked before
-// policy looks at it. No code of the caller's runs, nothing is converted
-// (ADR 0006), nothing throws, and no friction flag is raised (threat model
-// E11: a report per bad request would let anyone flood the record).
+// policy looks at it. No getter and no method of the request is called,
+// nothing is converted (ADR 0006), nothing throws, and no friction flag is
+// raised (threat model E11: a report per bad request would let anyone flood
+// the record). The traps of a Proxy do run when it is looked at; a Proxy is
+// refused all the same.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

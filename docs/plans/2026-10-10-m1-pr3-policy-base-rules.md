@@ -476,4 +476,30 @@ Every notice and every `mayDecide` message was checked against the full banned l
 
 **Counts after this round.** Tests: 344 (323 before). Sweep: 184 mutations, all 184 fail a test; this replaces the count of 162 above. 22 are new (X1 to X22). Two of the new ones did not fail a test on the first run: one had a stale search text, and one (a person's roles not copied from a directory answer) had no test, which was added.
 
-**One verifier run** on this fix; its findings are in the section below.
+### After the verifier run on the read-once fix
+
+One read-only verifier run. It ran the commands (344 engine tests and 91 hook tests passed, typecheck and lint clean) and went through every read in the policy path. It confirmed the main fix: `toPolicyInput` is called once per `evaluate` and once per `mayDecide`, the policy is picked from the copy, and the base functions never see the request. It found no remaining double read that could split an outcome. It found one Important issue and several weak spots. What changed:
+
+- **Important, fixed: an unwritten behaviour change.** Copying a directory's agent answer, I had made an owner that is not a string (null, a number) a wrong-shape answer, which is a directory failure and, from M1b, a page. Before the fix it was a block (`blocked_agent_no_owner`). It is a block again: an owner that is not an id is no owner. Test added.
+- **The regression test for the second reported case was too weak.** A result carries no type, so the person case passed on the old code. The new test registers a type policy that records which type it was asked to judge, and fails if it is ever run for a type other than the one it was picked for. Both `evaluate` and `mayDecide`.
+- **The "no banned word in a text for a person" test** now reads the three tables directly (16 rule notices, 3 tier notices, 7 `mayDecide` messages), where before it missed the shared "You can't decide this request".
+- **Lint rules with no sample** now have one each (`global`, `XMLHttpRequest`, `WebSocket`, `await`). `no-implied-eval` is removed: I could not make it report in this setup, and a rule that can't be shown to bite is not a control. `setTimeout` and `setInterval` are restricted globals anyway.
+- **Read counts** now cover the requester's `kind` and `id` and each key of `params`.
+- **Wording.** "Nothing is read twice" was too strong: canonical JSON looks at an array's length more than once while it builds the one copy of `params`. The comment and threat row E8 now say: no field of the request is read twice, and nothing reads the original `params` after the copy.
+
+Written down because they changed and were not in the plan:
+
+- **A directory that is missing one of its four methods fails every call,** at the first lookup, not only when that method is needed. The methods are bound once, up front. Test added.
+- **A person answer's `roles` are copied,** so an answer that throws when its fields are read is a failed lookup.
+- **The static directory reports a badly formed owner earlier** than before (in the agent loop), which can change which error comes first for data with several faults.
+- **The outage alert in proposal B4 names the directory only.** The roadmap row it replaced said "the directory or the database". A database outage is a different failure with no code yet; it is an open item for Will.
+
+**Counts.** Tests: 348. Sweep: 190 mutations, all 190 fail a test. This replaces the count of 184 above.
+
+Known limits, unchanged or new:
+
+- **Tripwires, not proof.** The verifier listed impure code that both the lint rules and the text scan miss: `Intl.DateTimeFormat` (reads the clock), `Promise.resolve().then(...)`, a function built through `.constructor`, `import.meta`, `console`. Review carries those.
+- **`canonical/canonical.ts` is covered by the text scan, not by the lint block.**
+- **A second reader of `params` arrives in PR 8.** The fingerprint canonicalizes `params` on its own. That is safe only because the validator returns a plain copy; PR 8 should hand policy and the fingerprint the same validated request (covered by the "registry only through intake" note).
+- **The base functions trust the policy object they are given.** Through the registry it is a frozen copy. A direct caller could pass an object that throws when its `type` is read.
+- **The fixes in this section have tests and sweep lines (Y1 to Y7) but no further verifier run.**

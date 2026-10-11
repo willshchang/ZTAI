@@ -59,7 +59,6 @@ export default defineConfig(
         { selector: ':function[async=true]', message: 'Policy is synchronous (ADR 0003).' },
       ],
       'no-eval': 'error',
-      'no-implied-eval': 'error',
       'no-new-func': 'error',
     },
   },

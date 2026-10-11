@@ -116,7 +116,7 @@ const REMOVAL_REASONS: Readonly<Record<BarrierCode, RemovalReason>> = {
 // The first three share one text, so an answer doesn't tell a stranger
 // whether an id is in the directory. The code still says which it was.
 const CANT_DECIDE = "You can't decide this request";
-const MESSAGES: Readonly<Record<MayDecideCode, string>> = {
+export const MESSAGES: Readonly<Record<MayDecideCode, string>> = {
   decider_is_agent: CANT_DECIDE,
   decider_unknown: CANT_DECIDE,
   not_entitled: CANT_DECIDE,
@@ -170,6 +170,8 @@ function idList(value: unknown): readonly string[] | typeof WRONG_SHAPE {
 // same value, even if the directory would answer differently when asked
 // again.
 function lookupsOf(facts: Facts): Lookups {
+  // All four methods are bound up front, so a directory that is missing
+  // one is not a directory: every lookup fails, starting with the first.
   let source: Directory | undefined;
   let unreadable: unknown;
   try {
@@ -231,10 +233,11 @@ function lookupsOf(facts: Facts): Lookups {
     const { id, owner, allowed_types, pending_cap } = raw;
     const allowed = idList(allowed_types);
     if (allowed === WRONG_SHAPE) return WRONG_SHAPE;
-    if (owner !== undefined && typeof owner !== 'string') return WRONG_SHAPE;
+    // An owner that is not an id (null, a number) is no owner: the agent is
+    // blocked as having none, which is a decision, not a directory failure.
     return Object.freeze({
       id,
-      ...(owner === undefined ? {} : { owner }),
+      ...(typeof owner === 'string' ? { owner } : {}),
       allowed_types: allowed,
       pending_cap,
     }) as AgentFact;
@@ -302,9 +305,13 @@ function deepFreeze<T>(value: T): T {
 // frozen, so a type policy can't change the request it is judging.
 //
 // One kind of caller code can still run: the traps of a request built as a
-// Proxy, when its fields are looked at. They can't change the outcome after
-// the read, because nothing is read twice, and a trap that throws counts as
-// "not the shape" like anything else that goes wrong while reading.
+// Proxy (or of a Proxy nested inside it), when it is looked at. They can't
+// change the outcome after the read. No field of the request is read
+// twice, and params ends up as one plain copy that nothing reads the
+// original of again. (While it builds that copy, canonical JSON looks at an
+// array's length more than once; a Proxy that lies about it only changes
+// what goes into the one copy.) A trap that throws counts as "not the
+// shape", like anything else that goes wrong while reading.
 export function toPolicyInput(request: unknown): PolicyInput | undefined {
   try {
     return pickPolicyInput(request);
