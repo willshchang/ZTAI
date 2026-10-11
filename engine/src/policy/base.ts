@@ -514,6 +514,8 @@ function readTypeOutcome(
     const isDeclared = (flag: FrictionFlag): boolean =>
       declared.some((one) => one.code === flag.code && one.blocked_on === flag.blocked_on);
     if (!raised.every(isDeclared)) return undefined;
+    // Each flag once: a type can't repeat one to fill the record.
+    if (new Set(raised.map((flag) => flag.code)).size !== raised.length) return undefined;
     flags = raised;
   }
   return {

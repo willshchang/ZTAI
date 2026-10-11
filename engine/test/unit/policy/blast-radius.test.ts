@@ -198,6 +198,38 @@ test('a type may raise only a flag it declared', () => {
   }
 });
 
+test('a type can not raise the same flag twice on one answer', () => {
+  refused(answered({ ...BLOCKED, friction: [SUBJECT, SUBJECT] }, [SUBJECT, PROTECTED]), 'twice');
+  refused(
+    answered({ ...BLOCKED, friction: [PROTECTED, SUBJECT, PROTECTED] }, [SUBJECT, PROTECTED]),
+    'twice, apart',
+  );
+  refused(
+    answered({ ...BLOCKED, friction: Array.from({ length: 50 }, () => SUBJECT) }, [SUBJECT]),
+    'fifty times',
+  );
+});
+
+test('a raised flag is read once: what was checked is what is on the result', () => {
+  // A flag that names a declared code on the first read and another
+  // declared code on every later one.
+  const reads = { blocked_on: 0, code: 0 };
+  const shifty = {
+    get blocked_on(): string {
+      reads.blocked_on += 1;
+      return reads.blocked_on === 1 ? 'missing_fact' : 'other';
+    },
+    get code(): string {
+      reads.code += 1;
+      return reads.code === 1 ? 'subject_unknown' : 'protected_user_target';
+    },
+  };
+  const result = answered({ ...BLOCKED, friction: [shifty] }, [SUBJECT, PROTECTED]);
+  assert.deepEqual(reads, { blocked_on: 1, code: 1 });
+  assert.equal(result.rule, 'probe_blocked');
+  assert.deepEqual(result.friction, [SUBJECT]);
+});
+
 test('nobody may decide a request whose flags were refused', () => {
   const registry = createRegistry([
     typePolicy(
