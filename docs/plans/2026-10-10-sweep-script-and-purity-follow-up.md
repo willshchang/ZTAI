@@ -151,3 +151,12 @@ Not done, and why:
 - **Two sweeps at once are warned against, not prevented.** A lock file was not asked for.
 
 **Counts.** Engine tests: 367 (355 before). Hook tests: 98 (91 before). Sweep: 222 entries (207 before): J1 to J9 and K1 to K6 are new. The full run and its time are in the PR body.
+
+### After the reviewer's rerun of the review fixes
+
+The reviewer reran commit `1be7d8b` on Linux: 367 and 98 tests pass, the sweep ends 222 of 222, the tree is clean, and the pre-commit hook blocks a commit on `main` in a live clone. One minor finding, fixed:
+
+- **J1 was caught only by the time limit on Linux.** J1 removes the reporter flag. The test that runs Node the way the sweep does took its arguments from `testArgs('engine')`; with the flag gone, the second argument was the engine's test glob, so the inner run started the whole suite, that test included, again and again until the 180 second limit. So the entry was caught, but for the wrong reason and slowly. On Windows the same entry was reported under the name of another test, which is why I did not see it.
+- **The fix:** the test checks the two arguments before it starts anything, and the inner run has a limit of its own, 30 seconds. J1 now fails by name: the whole run for that one entry, baseline included, takes 5 seconds here.
+
+A lesson for later entries, also true of StrykerJS when it comes: a test that starts a child process from a value under test needs to check that value first, or a mutation can turn it into a loop.
