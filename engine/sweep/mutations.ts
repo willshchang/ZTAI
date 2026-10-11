@@ -9,6 +9,8 @@
 // A new safety control adds its entries here in the same PR. The id's
 // letter names the round an entry came from; a new round takes a new one.
 
+import type { Suite } from './judge.ts';
+
 export interface Mutation {
   readonly id: string;
   // Relative to the repo root.
@@ -17,6 +19,9 @@ export interface Mutation {
   readonly what: string;
   readonly find: string;
   readonly replace: string;
+  // Which tests must catch it. Left out, it is the engine's tests. "hooks"
+  // is the git hook tests, for an entry in .githooks/.
+  readonly suite?: Suite;
 }
 
 export const MUTATIONS: readonly Mutation[] = [
@@ -1480,5 +1485,118 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "scan: drop the word AbortSignal",
     find: "  ['AbortSignal', /\\bAbortSignal\\b/],\n",
     replace: "",
+  },
+  // The review of the sweep script: how a test run is read, and the
+  // pre-commit hook that refuses a commit on main.
+  {
+    id: "J1",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: leave the test reporter to the default",
+    find: "  return ['--test', '--test-reporter=spec', files];",
+    replace: "  return ['--test', files];",
+  },
+  {
+    id: "J2",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: a run with no summary counts as caught",
+    find: "    return { verdict: 'DID NOT COMPLETE', detail: 'the test run printed no summary', failed: 0 };",
+    replace: "    return { verdict: 'caught', detail: 'the test run printed no summary', failed: 0 };",
+  },
+  {
+    id: "J3",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: failures nobody can name count as property tests only",
+    find: "    return { verdict: 'DID NOT COMPLETE', detail: 'tests failed but none could be named', failed };",
+    replace: "    return { verdict: 'property tests only', detail: 'tests failed but none could be named', failed };",
+  },
+  {
+    id: "J4",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: a timeout is read like any other run",
+    find: "  if (run.timedOut) return { verdict: 'caught', detail: 'timed out', failed: 0 };\n",
+    replace: "",
+  },
+  {
+    id: "J5",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: a run that did not complete passes the sweep",
+    find: "  return verdicts.every((verdict) => verdict === 'caught');",
+    replace: "  return verdicts.every((verdict) => verdict === 'caught' || verdict === 'DID NOT COMPLETE');",
+  },
+  {
+    id: "J6",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: a mutation only property tests catch passes the sweep",
+    find: "  return verdicts.every((verdict) => verdict === 'caught');",
+    replace: "  return verdicts.every((verdict) => verdict === 'caught' || verdict === 'property tests only');",
+  },
+  {
+    id: "J7",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: a property test counts as a fixed test",
+    find: "  const fixed = names.filter((name) => !isPropertyTest(name));",
+    replace: "  const fixed = names;",
+  },
+  {
+    id: "J8",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: an entry may touch any file in the repo",
+    find: "  return file.startsWith('engine/') || EXTRA_FILES.includes(file);",
+    replace: "  return true;",
+  },
+  {
+    id: "J9",
+    file: "engine/sweep/judge.ts",
+    what: "sweep: the run before any mutation may time out",
+    find: "  return !run.timedOut && FAIL_COUNT.exec(run.output)?.[1] === '0';",
+    replace: "  return FAIL_COUNT.exec(run.output)?.[1] === '0';",
+  },
+  {
+    id: "K1",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: allow a commit on main",
+    find: "if [ \"$STATUS\" -eq 0 ] && [ \"$BRANCH\" = \"main\" ]; then",
+    replace: "if [ \"$STATUS\" -eq 0 ] && [ \"$BRANCH\" = \"never\" ]; then",
+    suite: "hooks",
+  },
+  {
+    id: "K2",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: allow a commit when the branch can not be read",
+    find: "if [ \"$STATUS\" -ne 0 ] && [ \"$STATUS\" -ne 1 ]; then",
+    replace: "if [ \"$STATUS\" -ne 0 ] && [ \"$STATUS\" -ne 1 ] && false; then",
+    suite: "hooks",
+  },
+  {
+    id: "K3",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: refuse a detached HEAD",
+    find: "if [ \"$STATUS\" -ne 0 ] && [ \"$STATUS\" -ne 1 ]; then",
+    replace: "if [ \"$STATUS\" -ne 0 ]; then",
+    suite: "hooks",
+  },
+  {
+    id: "K4",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: block any branch whose name starts with main",
+    find: "[ \"$BRANCH\" = \"main\" ]; then",
+    replace: "[ \"${BRANCH#main}\" != \"$BRANCH\" ]; then",
+    suite: "hooks",
+  },
+  {
+    id: "K5",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: run the scan before the branch check",
+    find: "  echo \"$PREFIX blocked, this commit would land on main. Switch to a branch first: git switch -c <name>\" >&2\n  exit 1\n",
+    replace: "  echo \"$PREFIX blocked, this commit would land on main. Switch to a branch first: git switch -c <name>\" >&2\n",
+    suite: "hooks",
+  },
+  {
+    id: "K6",
+    file: ".githooks/pre-commit",
+    what: "pre-commit: skip the gitleaks scan",
+    find: "exec \"$GITLEAKS\" git --pre-commit --redact --staged --verbose",
+    replace: "exit 0",
+    suite: "hooks",
   },
 ];

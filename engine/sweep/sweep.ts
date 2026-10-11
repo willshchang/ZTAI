@@ -6,11 +6,14 @@
 //   npm run sweep -- X1 X2        only these
 //   npm run sweep -- --markdown   the table as Markdown, for a PR body
 //
-// It never writes to the real tree. It copies engine/ and the lint config
-// into .sweep/ at the repo root (git ignores it), mutates and tests only the
-// copy, puts each mutated file back from the real tree, and deletes the copy
-// at the end. If the run is killed halfway, the worst case is a leftover
-// .sweep/ folder, which the next run deletes first.
+// It never writes to the real tree. It copies engine/, the lint config and
+// the git hooks into .sweep/ at the repo root (git ignores it), mutates and
+// tests only the copy, puts each mutated file back from the real tree, and
+// deletes the copy at the end. If the run is killed halfway, the worst case
+// is a leftover .sweep/ folder, which the next run deletes first.
+//
+// Don't run two sweeps at once in the same repo: they share that one
+// folder, and each would delete and rewrite the other's copy.
 //
 // The copy sits inside the repo on purpose: from there Node still finds the
 // repo's node_modules by walking up, so nothing has to be installed.
@@ -22,16 +25,24 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 import { applyMutation } from './apply.ts';
+import {
+  EXTRA_FILES,
+  TEST_TIMEOUT_MS,
+  allCaught,
+  isCleanRun,
+  judge,
+  suiteFolder,
+  testArgs,
+} from './judge.ts';
+import type { Judged, Suite, TestRun, Verdict } from './judge.ts';
 import { MUTATIONS } from './mutations.ts';
 import type { Mutation } from './mutations.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const COPY = join(ROOT, '.sweep');
-// Files outside engine/ that an entry may mutate.
-const EXTRA_FILES = ['eslint.config.mjs'];
 // Left out of the copy. The entries test must not run there: once a
 // mutation has replaced an entry's "find" text, it would fail for every
 // mutation and every one would look caught.
@@ -39,23 +50,9 @@ const LEFT_OUT = [
   join('engine', 'node_modules'),
   join('engine', 'test', 'unit', 'sweep-entries.test.ts'),
 ];
-const TEST_GLOB = 'test/**/*.test.ts';
-// A failed test is printed as a cross, its name and its time. The cross is
-// built from its code, not typed: this file stays printable ASCII, like the
-// rest of the engine (CLAUDE.md, "Things Claude gets wrong").
-const CROSS = String.fromCharCode(0x2716);
-const FAILED_TEST = new RegExp(`^${CROSS} (.+?) \\(\\d[\\d.]*ms\\)$`, 'gm');
 
-interface Run {
-  readonly failed: number;
-  readonly names: readonly string[];
-}
-
-interface Row {
+interface Row extends Judged {
   readonly mutation: Mutation;
-  readonly verdict: 'caught' | 'property tests only' | 'SURVIVED' | 'STALE';
-  readonly detail: string;
-  readonly failed: number;
 }
 
 function git(...args: string[]): string {
@@ -76,24 +73,22 @@ function makeCopy(): void {
       return !LEFT_OUT.some((skip) => path === skip || path.startsWith(skip + sep));
     },
   });
-  for (const file of EXTRA_FILES) copyFileSync(join(ROOT, file), join(COPY, file));
+  for (const file of EXTRA_FILES) {
+    mkdirSync(dirname(join(COPY, file)), { recursive: true });
+    copyFileSync(join(ROOT, file), join(COPY, file));
+  }
 }
 
-// Runs the engine tests inside the copy.
-function runTests(): Run {
-  const result = spawnSync(process.execPath, ['--test', TEST_GLOB], {
-    cwd: join(COPY, 'engine'),
+// Runs one suite of tests inside the copy, with a time limit.
+function runTests(suite: Suite): TestRun {
+  const result = spawnSync(process.execPath, testArgs(suite), {
+    cwd: join(COPY, suiteFolder(suite)),
     encoding: 'utf8',
+    timeout: TEST_TIMEOUT_MS,
   });
-  const output = `${result.stdout}\n${result.stderr}`;
-  const failed = Number(/^. fail (\d+)$/m.exec(output)?.[1] ?? -1);
-  const names = [...output.matchAll(FAILED_TEST)].map((match) => match[1] ?? '');
-  return { failed, names: [...new Set(names)] };
-}
-
-// A property test's name starts with "P" and a number, or says "property".
-function isPropertyTest(name: string): boolean {
-  return /^P\d+:/.test(name) || /^property:/.test(name);
+  const timedOut =
+    result.error !== undefined && (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+  return { output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`, timedOut };
 }
 
 function sweepOne(mutation: Mutation): Row {
@@ -108,28 +103,15 @@ function sweepOne(mutation: Mutation): Row {
       failed: 0,
     };
   }
-  let run: Run;
+  let run: TestRun;
   try {
     writeFileSync(copy, applied.text);
-    run = runTests();
+    run = runTests(mutation.suite ?? 'engine');
   } finally {
     // Back from the real tree, which nothing here ever writes to.
     copyFileSync(real, copy);
   }
-  if (run.failed < 0) {
-    // The tests did not finish (a mutation that stops a file from loading).
-    return { mutation, verdict: 'caught', detail: 'the test run did not complete', failed: 0 };
-  }
-  if (run.failed === 0) {
-    return { mutation, verdict: 'SURVIVED', detail: 'no test failed', failed: 0 };
-  }
-  const fixed = run.names.filter((name) => !isPropertyTest(name));
-  return {
-    mutation,
-    verdict: fixed.length > 0 ? 'caught' : 'property tests only',
-    detail: fixed[0] ?? run.names[0] ?? 'a test file failed to load',
-    failed: run.failed,
-  };
+  return { mutation, ...judge(run) };
 }
 
 function cell(text: string): string {
@@ -159,18 +141,18 @@ function main(): number {
   }
   const commit = git('rev-parse', 'HEAD');
   const chosen = MUTATIONS.filter((mutation) => wanted.length === 0 || wanted.includes(mutation.id));
+  const suites = [...new Set(chosen.map((mutation) => mutation.suite ?? 'engine'))];
 
   say(`Sweep of commit ${commit}`);
   say(`${chosen.length} of ${MUTATIONS.length} mutations, in a copy under ${relative(ROOT, COPY)}${sep}`);
   makeCopy();
   const rows: Row[] = [];
-  let baseline: Run;
   try {
-    baseline = runTests();
-    if (baseline.failed !== 0) {
-      console.error('The tests do not pass before any mutation. Nothing was swept.');
-      console.error(baseline.names.join('\n'));
-      return 1;
+    for (const suite of suites) {
+      if (!isCleanRun(runTests(suite))) {
+        console.error(`The ${suite} tests do not pass before any mutation. Nothing was swept.`);
+        return 1;
+      }
     }
     for (const mutation of chosen) {
       const row = sweepOne(mutation);
@@ -181,13 +163,13 @@ function main(): number {
     removeCopy();
   }
 
-  const count = (verdict: Row['verdict']): number =>
+  const count = (verdict: Verdict): number =>
     rows.filter((row) => row.verdict === verdict).length;
-  const caught = count('caught');
   const summary =
-    `${rows.length} mutations: ${caught} caught by a fixed test, ` +
+    `${rows.length} mutations: ${count('caught')} caught by a fixed test, ` +
     `${count('property tests only')} caught by property tests only, ` +
-    `${count('SURVIVED')} survived, ${count('STALE')} stale.`;
+    `${count('SURVIVED')} survived, ${count('DID NOT COMPLETE')} did not complete, ` +
+    `${count('STALE')} stale.`;
 
   if (markdown) {
     console.log(`Sweep of commit \`${commit}\`. ${summary}`);
@@ -209,9 +191,7 @@ function main(): number {
     console.error(`The copy at ${COPY} could not be removed.`);
     return 1;
   }
-  // Only "caught" is a pass. A mutation that only a random test catches is
-  // one a fixed test should be written for.
-  return caught === rows.length ? 0 : 1;
+  return allCaught(rows.map((row) => row.verdict)) ? 0 : 1;
 }
 
 // Ctrl+C: drop the copy and stop. The real tree was never touched.

@@ -14,9 +14,9 @@ From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
-- `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push, pre-commit). CI runs this as one step
+- `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep --workspace engine`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About six minutes. It needs a clean working tree and prints the commit it swept. Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. Not part of CI
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About seven minutes. It needs a clean working tree and prints the commit it swept. Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -55,5 +55,5 @@ The permission rules in `.claude/settings.json` match the command text and are n
 - `graph` is a reserved word in Mermaid; never use it as a node id. Render every diagram before the PR.
 - Writing `\u` escapes with any tool that writes files (Write, Edit, a bash heredoc) can turn them into the real characters, some of them hidden. Build such characters in code (`String.fromCharCode`), or write the file from code, and check the result. `engine/test/unit/source-ascii.test.ts` fails on any non-ASCII or control character in the engine's `.ts` files.
 - TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7 yet. Don't bump it, and don't copy TypeScript 7 settings from the lab repo.
-- Committing without checking the branch. The working tree is shared with Will's own terminal, and it can be switched under a running session (it happened right after a merge: two commits landed on local `main`). Check `git branch --show-current` in the same command as every commit.
+- Committing without checking the branch. The working tree is shared with Will's own terminal, and it can be switched under a running session (it happened right after a merge: two commits landed on local `main`). Check `git branch --show-current` in the same command as every commit. The pre-commit hook now refuses a commit on `main`, but only in a clone where the hooks path is set, and it does not catch a commit on the wrong feature branch.
 - A Bash rule such as `git commit * --no-verify*` does not match `git commit --no-verify`: the space before the flag is part of the rule. Check a new rule against the wildcard table in the permissions docs.

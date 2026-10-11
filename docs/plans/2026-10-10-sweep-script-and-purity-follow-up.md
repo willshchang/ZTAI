@@ -119,10 +119,35 @@ Kept current as the build goes.
 - **The ASCII guard covers `engine/sweep`.** While writing the runner, the file-writing tool turned a `\u` escape into the real character, the trap `CLAUDE.md` names. I found it by scanning the file by hand. The character is now built from its code, and `source-ascii.test.ts` scans the sweep folder, so a test catches it next time.
 - **The lint config ignores `.sweep/`,** so a leftover copy is never linted as source.
 - **Only "caught by a fixed test" is a pass.** A mutation that only property tests catch makes the runner exit 1, like a survivor. The plan said it would be "reported apart"; a pass that depends on a random seed is not a pass.
-- **The command from the repo root is `npm run sweep --workspace engine`.** The plan gave `npm run sweep`, which works inside `engine/`. A script in the root `package.json` would make the short form work at the root; that file asks Will on every edit, so it is left for him to decide.
+- **The command from the repo root was `npm run sweep --workspace engine`** in the first build. The plan gave `npm run sweep`, which then worked only inside `engine/`. The review added a root script, so the short form works at the root now (see below).
 - **One commit holds the runner and the two purity words,** where the steps listed two. The list file carries entries for both, so they could not be split cleanly.
 - **Measured.** The full sweep takes 348 seconds on this machine (Windows, Node 24.21.0) for 207 mutations. Three mutations take 7.5 seconds.
 - **Checked by hand:** a run killed after 12 seconds left `git status` clean and a leftover `.sweep/`, which the next run removed. On a dirty tree the runner refuses and exits 2. An unknown id exits 2. On a throwaway branch, an entry that only changes a comment was reported as SURVIVED and the runner exited 1; the branch was deleted.
 - **Hand sweep of the sweep's own guards, six mutations, each fails a test:** `apply.ts` accepting more than one occurrence; the replacement passed as a pattern; an empty "find" counted as found; two entries with one id; a stale entry; a path that leaves the repo. Restored from scratchpad copies.
 - **A mistake of mine, caught before any push.** The working tree is shared with Will's terminal. After the merge it was switched from `chore/sweep-script` back to `main` while this session was working, and my next two commits (the plan and the code) landed on local `main`. I noticed when a later `git log` showed the wrong commit. Nothing was pushed. I fast-forwarded `chore/sweep-script` to the two commits and pointed local `main` back at `origin/main`. `CLAUDE.md` now says to check the branch in the same command as every commit.
 - **Not exercised:** the "caught by property tests only" path has code but no case that triggers it, since every entry today is caught by a fixed test.
+
+### After the review of PR 8
+
+The reviewer ran the PR on Linux with Node 24.21.0: 355 tests pass, the sweep ends with 207 of 207 caught by a fixed test, exit 0, the tree is clean and `.sweep/` is removed. Six small fixes before merge, aligned with Will on 2026-10-11 and built in the same turn. No verifier run; the reviewer reruns on Linux.
+
+1. **The test reporter is named.** The runner passes `--test-reporter=spec`. The reviewer found that on Node 22 the default output had no lines the runner could read, and every mutation read as "property tests only".
+2. **A run that does not complete has its own verdict.** `DID NOT COMPLETE`, which makes the sweep exit 1, where before it counted as caught. It covers a run with no summary line and a run where tests failed but none could be named (what item 1's bug looked like). The test run has a time limit of 180 seconds; a run stopped at the limit counts as caught, with the detail "timed out", because a mutation that makes the tests run forever has been noticed.
+3. **The entries test checks where an entry points:** under `engine/`, or one of the named extra files the runner copies.
+4. **One comment in the runner:** don't run two sweeps at once in the same repo. They share the one `.sweep/` folder.
+5. **`npm run sweep` works from the repo root.** A script in the root `package.json` hands over to the engine's.
+6. **The pre-commit hook refuses a commit on `main`.** It asks git which branch `HEAD` is on, refuses `main`, refuses if git can't answer, and lets a detached `HEAD` through (a rebase commits there). The check runs before the secret scan. Eight new hook tests. This is the guard for the mistake recorded above: commits landing on local `main`.
+
+What had to change to make sweep lines possible for items 1, 2 and 6:
+
+- **A new module, `engine/sweep/judge.ts`,** holds how a test run is read: the test arguments, the time limit, the verdict, and what counts as a pass. It has its own tests (`sweep-judge.test.ts`), one of which runs Node the way the sweep does and reads the real output, so the reporter check is not against a canned string. Entries J1 to J9 break it.
+- **The sweep can check an entry against the git hook tests.** An entry may say `suite: 'hooks'`; the runner copies `.githooks/` into its working copy and runs `git-hooks.test.mjs` there. Entries K1 to K6 break the pre-commit hook.
+- **The hook test asks git where the repo is,** where before it worked that out from its own folder. Run from the copy, it must still check the real repo's index.
+- **The hook tests put git on the hook's PATH through a folder that holds only git.** The hook now needs git, and git's own folder may hold gitleaks, which those tests must not find.
+
+Not done, and why:
+
+- **No sweep line for the `timeout` option itself** being passed to the child process. That line is in the runner, which has no test of its own; `judge.ts` holds the limit and what a timeout means, and those are swept (J4, J9). Removing the option from the runner would only show up as a hang.
+- **Two sweeps at once are warned against, not prevented.** A lock file was not asked for.
+
+**Counts.** Engine tests: 367 (355 before). Hook tests: 98 (91 before). Sweep: 222 entries (207 before): J1 to J9 and K1 to K6 are new. The full run and its time are in the PR body.

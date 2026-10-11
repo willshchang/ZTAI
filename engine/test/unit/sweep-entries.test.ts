@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { applyMutation, occurrences } from '../../sweep/apply.ts';
+import { EXTRA_FILES, isSweepable } from '../../sweep/judge.ts';
 import { MUTATIONS } from '../../sweep/mutations.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -25,11 +26,24 @@ test('the list is not empty and every id is used once', () => {
   for (const id of ids) assert.match(id, /^[A-Z]\d+[a-z]?$/);
 });
 
-test('every entry names a file in the repo, by a path that stays inside it', () => {
+test('every entry names a file under engine/ or one of the named extra files', () => {
+  // The sweep only copies those into its working copy. An entry for any
+  // other file would be applied to nothing.
   for (const { id, file } of MUTATIONS) {
     assert.equal(file.includes('..'), false, `${id}: ${file}`);
     assert.equal(file.includes('\\'), false, `${id}: ${file}`);
+    assert.ok(isSweepable(file), `${id}: ${file} is not under engine/ or in EXTRA_FILES`);
     assert.ok(existsSync(join(ROOT, file)), `${id}: ${file} does not exist`);
+  }
+  for (const file of EXTRA_FILES) {
+    assert.ok(existsSync(join(ROOT, file)), `${file} is in EXTRA_FILES and does not exist`);
+  }
+});
+
+test('an entry is checked against the tests that cover its file', () => {
+  for (const { id, file, suite } of MUTATIONS) {
+    const expected = file.startsWith('.githooks/') ? 'hooks' : 'engine';
+    assert.equal(suite ?? 'engine', expected, `${id}: ${file}`);
   }
 });
 
