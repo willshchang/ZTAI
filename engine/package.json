@@ -5,6 +5,9 @@
   "description": "The ZTAI engine: policy, record, executor. Built from M1.",
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "fast-check": "^4.10.2"
   }
 }

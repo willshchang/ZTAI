@@ -1,0 +1,16 @@
+// The two text rules policy and the directory share. They are the same
+// rules the request validator uses (request/validate.ts), kept here so the
+// policy and directory folders import nothing from outside themselves but
+// types.
+
+// A request type, a rule, a team or a role: lowercase letters, digits and
+// underscores, starting with a letter, 64 at most. Plain ASCII, so two names
+// can't look alike and differ.
+export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+// An id: 1 to 255 printable ASCII characters with no spaces (threat model
+// P12). Ids are compared as exact strings and never changed first: no
+// lowercasing, no trimming. To the engine an id is an opaque string: it
+// never reads meaning from one. What an id is built from (from M1b, the
+// token's tid plus oid) is known only to the Entra adapter.
+export const ID_PATTERN = /^[\x21-\x7E]{1,255}$/;
