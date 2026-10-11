@@ -239,6 +239,25 @@ test('a user who is not a known person is blocked; only an agent raises a flag f
   }
 });
 
+test('a user the directory holds as both a person and an agent is not a known person', () => {
+  const facts: Facts = {
+    directory: looseDirectory({
+      people: [person('p-it-1'), person('p-asks'), person('twin')],
+      agents: [agent('twin', 'p-it-1', []), agent('a-jml', 'p-it-1', ['access'])],
+      teams: { lab_it: ['p-it-1'], lab_finance: ['p-it-1'] },
+    }),
+  };
+  for (const group of [STANDARD, FINANCE]) {
+    const params = { group, user: 'twin' };
+    const byPerson = ask({ requester: { kind: 'person', id: 'p-asks' }, params }, facts);
+    blockedBy(byPerson, 'access_user_unknown', group);
+    assert.deepEqual(byPerson.friction, [], group);
+    const byAgent = ask({ requester: { kind: 'agent', id: 'a-jml' }, params }, facts);
+    blockedBy(byAgent, 'access_user_unknown', group);
+    assert.deepEqual(byAgent.friction, [SUBJECT_UNKNOWN], group);
+  }
+});
+
 test('a user that is not the shape of an id is never sent to the directory', () => {
   const real = looseDirectory({
     people: [person('p-it-1'), person('p-asks')],

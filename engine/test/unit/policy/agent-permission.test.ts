@@ -174,6 +174,19 @@ test('a user who is not a known person is blocked, with the subject_unknown flag
   assert.deepEqual(result.friction, [SUBJECT_UNKNOWN]);
 });
 
+test('a user the directory holds as both a person and an agent is not a known person', () => {
+  const facts = wide({
+    people: [person('p-sec-1'), person('p-sec-2'), person('twin'), person('p-owner', ['owner'])],
+    agents: [agent('a-jml', 'p-sec-1', ['agent_permission']), agent('twin', 'p-sec-2', [])],
+    teams: { lab_security: ['p-sec-1', 'p-sec-2'] },
+  });
+  for (const action of ACTIONS) {
+    const result = ask({ requester: A_JML, action, params: { user: 'twin' } }, facts);
+    blockedBy(result, 'agent_permission_user_unknown', action);
+    assert.deepEqual(result.friction, [SUBJECT_UNKNOWN], action);
+  }
+});
+
 test('a user that is not the shape of an id is never sent to the directory', () => {
   const real = wide().directory;
   const sent: string[] = [];

@@ -2,6 +2,8 @@
 // checked against the lab list, with the two Loom beats.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { fingerprintRequest } from '../../../src/canonical/fingerprint.ts';
@@ -164,6 +166,35 @@ test('every friction flag on a real result is one its type declares, and only on
     'access missing_fact subject_unknown',
     'agent_permission missing_fact subject_unknown',
     'agent_permission other protected_user_target',
+  ]);
+});
+
+test('each type declares exactly the friction flags it may raise', () => {
+  // A declaration a type never uses changes no answer, so it is read from
+  // the source: the list on the policy, and each flag it names.
+  const sourceOf = (file: string): string =>
+    readFileSync(join(import.meta.dirname, '..', '..', '..', 'src', 'policy', file), 'utf8');
+  const declaredIn = (source: string): string[] => {
+    const lists = [...source.matchAll(/friction_flags: Object\.freeze\(\[([^\]]*)\]\)/g)];
+    assert.equal(lists.length, 1);
+    const names = (lists[0]?.[1] ?? '').split(',').map((name) => name.trim());
+    // Every flag the file defines, by the name of its constant.
+    const flags = new Map<string, string>();
+    const definition =
+      /const ([A-Z_]+): FrictionFlag = Object\.freeze\(\{\s*blocked_on: '([a-z_]+)',\s*code: '([a-z_]+)',\s*\}\);/g;
+    for (const match of source.matchAll(definition)) {
+      flags.set(match[1] ?? '', `${match[2]} ${match[3]}`);
+    }
+    return names.map((name) => {
+      const pair = flags.get(name);
+      assert.ok(pair !== undefined, name);
+      return pair;
+    });
+  };
+  assert.deepEqual(declaredIn(sourceOf('access.ts')), ['missing_fact subject_unknown']);
+  assert.deepEqual(declaredIn(sourceOf('agent-permission.ts')), [
+    'missing_fact subject_unknown',
+    'other protected_user_target',
   ]);
 });
 
