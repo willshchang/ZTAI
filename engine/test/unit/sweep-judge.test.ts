@@ -61,15 +61,24 @@ test('the output of a real run with those arguments can be read', () => {
       ].join('\n'),
     );
     const [flag, reporter] = testArgs('engine');
+    // Checked before anything is started. If the reporter were missing, the
+    // second argument would be the engine's test glob, and the run below
+    // would start the whole suite, this file included, again and again.
+    assert.equal(flag, '--test');
+    assert.equal(reporter, '--test-reporter=spec');
     // No colour codes, like a run inside the sweep. NODE_TEST_CONTEXT is
     // what Node sets for a test file it started itself; with it set, the
     // inner run would report to this test run and print nothing readable.
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
     delete env.NODE_TEST_CONTEXT;
-    const result = spawnSync(process.execPath, [flag ?? '', reporter ?? '', file], {
+    const result = spawnSync(process.execPath, [flag, reporter, file], {
       encoding: 'utf8',
       env,
+      // Three small tests take well under a second. A limit of its own, so
+      // a mistake here fails this test by name and never hangs a run.
+      timeout: 30_000,
     });
+    assert.equal(result.error, undefined, 'the inner run did not finish in time');
     const judged = judge({ output: `${result.stdout}\n${result.stderr}`, timedOut: false });
     assert.deepEqual(judged, { verdict: 'caught', detail: 'this one fails', failed: 2 });
   } finally {
