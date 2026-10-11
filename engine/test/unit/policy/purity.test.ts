@@ -152,7 +152,18 @@ test('the scan reads the real files', () => {
   const files = PURE_FOLDERS.flatMap((folder) =>
     readdirSync(join(SRC, folder)).filter((name) => name.endsWith('.ts')),
   );
-  for (const name of ['base.ts', 'combine.ts', 'registry.ts', 'version.ts', 'static.ts', 'lab.ts']) {
+  for (const name of [
+    'base.ts',
+    'combine.ts',
+    'registry.ts',
+    'version.ts',
+    'static.ts',
+    'lab.ts',
+    // The real request types and their wiring (M1-4).
+    'access.ts',
+    'agent-permission.ts',
+    'request-types.ts',
+  ]) {
     assert.ok(files.includes(name), name);
   }
 });
