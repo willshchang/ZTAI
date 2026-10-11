@@ -26,7 +26,6 @@ const RUNS = { numRuns: 500 };
 // agent. The last two ids are never in any directory.
 const POOL = ['id-a', 'id-b', 'id-c', 'id-d', 'id-e', 'id-f', 'id-g', 'id-h'];
 const ANY_ID = [...POOL, 'id-unknown-1', 'id-unknown-2'];
-const TEAMS = ['finance', 'it', 'empty'];
 const TYPES = ['finance_access', 'standard_access', 'any_team', 'always_blocked', 'made_up'];
 const ROLES = ['owner', 'it_admin', 'intern', 'security'];
 const RANK: Record<Tier, number> = { auto_approve: 0, escalation: 1, blocked: 2 };
@@ -34,24 +33,41 @@ const RANK: Record<Tier, number> = { auto_approve: 0, escalation: 1, blocked: 2 
 const anyId = fc.constantFrom(...ANY_ID);
 const roles = fc.uniqueArray(fc.constantFrom(...ROLES), { maxLength: 3 });
 
+// The generators lean toward the cases that are not blocked at the door.
+// Drawn evenly, 95% of requests ended blocked (70% of them as an unknown
+// requester), so the properties about who may decide were barely tested.
+// Now the first five pool ids are usually people and the last three usually
+// agents, a requester usually exists under the kind it claims, and an
+// agent's owner is usually a person. The odd cases are still drawn, less
+// often. A test at the end of this file measures the mix.
+const USUAL_PEOPLE = POOL.slice(0, 5);
+const USUAL_AGENTS = POOL.slice(5);
+const usualPerson = fc.constantFrom(...USUAL_PEOPLE);
+const usualAgent = fc.constantFrom(...USUAL_AGENTS);
+const mostly = <T>(usual: fc.Arbitrary<T>, odd: fc.Arbitrary<T>): fc.Arbitrary<T> =>
+  fc.oneof({ weight: 6, arbitrary: usual }, { weight: 1, arbitrary: odd });
+const kindAt = (index: number): fc.Arbitrary<string> =>
+  index < USUAL_PEOPLE.length
+    ? mostly(fc.constant('person'), fc.constantFrom('agent', 'none'))
+    : mostly(fc.constant('agent'), fc.constantFrom('person', 'none'));
+const perId = <T>(one: fc.Arbitrary<T>): fc.Arbitrary<T[]> =>
+  fc.array(one, { minLength: POOL.length, maxLength: POOL.length });
+
 const dataArbitrary: fc.Arbitrary<LooseData> = fc
   .record({
     // Each pool id is a person, an agent or nobody.
-    kinds: fc.array(fc.constantFrom('person', 'person', 'agent', 'none'), {
-      minLength: POOL.length,
-      maxLength: POOL.length,
-    }),
-    roles: fc.array(roles, { minLength: POOL.length, maxLength: POOL.length }),
-    owners: fc.array(fc.option(anyId, { nil: undefined }), {
-      minLength: POOL.length,
-      maxLength: POOL.length,
-    }),
-    allowed: fc.array(fc.uniqueArray(fc.constantFrom(...TYPES)), {
-      minLength: POOL.length,
-      maxLength: POOL.length,
-    }),
-    finance: fc.array(anyId, { maxLength: 4 }),
-    it: fc.array(anyId, { maxLength: 4 }),
+    kinds: fc.tuple(...POOL.map((_, index) => kindAt(index))),
+    roles: perId(roles),
+    owners: perId(
+      fc.oneof(
+        { weight: 6, arbitrary: usualPerson },
+        { weight: 1, arbitrary: anyId },
+        { weight: 1, arbitrary: fc.constant(undefined) },
+      ),
+    ),
+    allowed: perId(fc.uniqueArray(fc.constantFrom(...TYPES), { minLength: 2 })),
+    finance: fc.array(mostly(usualPerson, anyId), { maxLength: 4 }),
+    it: fc.array(mostly(usualPerson, anyId), { maxLength: 4 }),
   })
   .map((drawn) => {
     const people: PersonFact[] = [];
@@ -73,19 +89,37 @@ const dataArbitrary: fc.Arbitrary<LooseData> = fc
     return { people, agents, teams: { finance: drawn.finance, it: drawn.it, empty: [] } };
   });
 
+const requesterArbitrary = fc.oneof(
+  { weight: 6, arbitrary: fc.record({ kind: fc.constant('person' as const), id: usualPerson }) },
+  { weight: 3, arbitrary: fc.record({ kind: fc.constant('agent' as const), id: usualAgent }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constantFrom('person' as const, 'agent' as const), id: anyId }),
+  },
+);
+
 const requestArbitrary: fc.Arbitrary<Request> = fc
   .record({
-    kind: fc.constantFrom('person' as const, 'agent' as const),
-    id: anyId,
-    type: fc.constantFrom(...TYPES),
+    requester: requesterArbitrary,
+    type: fc.oneof(
+      { weight: 9, arbitrary: fc.constantFrom('finance_access', 'standard_access', 'any_team') },
+      { weight: 2, arbitrary: fc.constantFrom('always_blocked', 'made_up') },
+    ),
     user: anyId,
-    team: fc.constantFrom(...TEAMS, 'nowhere'),
+    team: fc.oneof(
+      { weight: 5, arbitrary: fc.constantFrom('finance', 'it') },
+      { weight: 3, arbitrary: fc.constantFrom('empty', 'nowhere') },
+    ),
     tier: fc.constantFrom('auto_approve', 'escalation'),
-    on_behalf_of: fc.option(anyId, { nil: undefined }),
+    on_behalf_of: fc.oneof(
+      { weight: 12, arbitrary: fc.constant(undefined) },
+      { weight: 2, arbitrary: usualPerson },
+      { weight: 1, arbitrary: anyId },
+    ),
     reason: fc.string({ minLength: 1, maxLength: 40 }),
   })
   .map((drawn) => ({
-    requester: { kind: drawn.kind, id: drawn.id },
+    requester: drawn.requester,
     type: drawn.type,
     action: 'add_group_member',
     params: { user: drawn.user, team: drawn.team, tier: drawn.tier },
@@ -328,17 +362,25 @@ test('P8 catches a type policy that keeps state between calls', () => {
   );
 });
 
-test('the generators reach every tier and both routes', () => {
-  const seen = new Set<string>();
+test('the generators reach every tier, both routes and each rule, often enough to count', () => {
+  // Counted, not just seen once: a name that is reached only now and then
+  // would make this test fail at random and would mean the properties above
+  // rarely see that case.
+  const seen = new Map<string, number>();
+  const runs = 4000;
   fc.assert(
     fc.property(dataArbitrary, requestArbitrary, (data, request) => {
       const result = REGISTRY.evaluate(request, factsOf(data), { auto_approvals_paused: false });
-      seen.add(result.tier);
-      seen.add(result.route);
-      seen.add(result.rule);
+      for (const key of new Set([result.tier, result.route, result.rule])) {
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+      }
     }),
-    { numRuns: 3000 },
+    { numRuns: runs },
   );
+  const share = (key: string): number => (seen.get(key) ?? 0) / runs;
+  // At least one request in four gets past the door to a person or a rule.
+  assert.ok(share('blocked') < 0.7, `blocked: ${share('blocked')}`);
+  assert.ok(share('team') > 0.15, `team: ${share('team')}`);
   for (const expected of [
     'auto_approve',
     'escalation',
@@ -349,11 +391,15 @@ test('the generators reach every tier and both routes', () => {
     'escalated_fallback_no_eligible_decider',
     'blocked_no_eligible_decider',
     'blocked_unknown_team',
+    'blocked_unknown_requester',
+    'blocked_unknown_type',
     'blocked_agent_no_owner',
     'blocked_type_not_allowed_for_agent',
     'blocked_person_on_behalf_of',
     'blocked_agent_on_behalf_of_not_owner',
   ]) {
-    assert.ok(seen.has(expected), `never reached: ${expected}`);
+    // Half a percent of the runs. Each of these comes out at 2% or more,
+    // so this limit is several times below what a run normally gives.
+    assert.ok((seen.get(expected) ?? 0) >= runs / 200, `rarely reached: ${expected} (${seen.get(expected) ?? 0})`);
   }
 });

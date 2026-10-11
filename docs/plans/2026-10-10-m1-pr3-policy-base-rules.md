@@ -503,3 +503,25 @@ Known limits, unchanged or new:
 - **A second reader of `params` arrives in PR 8.** The fingerprint canonicalizes `params` on its own. That is safe only because the validator returns a plain copy; PR 8 should hand policy and the fingerprint the same validated request (covered by the "registry only through intake" note).
 - **The base functions trust the policy object they are given.** Through the registry it is a frozen copy. A direct caller could pass an object that throws when its `type` is read.
 - **The fixes in this section have tests and sweep lines (Y1 to Y7) but no further verifier run.**
+
+### After the third review of PR 7
+
+The review chat confirmed the read-once fix on Linux at `fc0b65e` (348 tests pass, the original Proxy probe is blocked, a directory that changes its answers is asked once). Two things to do before merge and four decisions. Built in the same turn; Will said no verifier run is needed for the lint additions.
+
+- **The five tripwire gaps are closed in both nets.** The lint block and the text scan now also fail on `console` (output), `Intl` (a clock and the locale behind it), `Promise` (asynchronous work with no keyword), `.constructor` and `["constructor"]` (the way to the Function constructor without the word; a class's own `constructor(...)` is not matched), and `import.meta`. Each has a sample in `lint-rules.test.ts` and a line in the scan's own test.
+- **The lint block also covers `canonical/canonical.ts`,** the one file outside the two folders that policy imports a value from. Before, only the text scan covered it.
+- **Sweep row names spelled out.** The handoff and the PR body said "X rows" and "Y rows". Those are groups of rows in the sweep table (X1 to X22, Y1 to Y7), not blanks left to fill, but they read like blanks. Both now give the ranges.
+
+Decisions by Will, 2026-10-10:
+
+- **A database outage uses the same urgent channel,** scheduled with the first PR that writes to the database. Proposal B4 says "the directory or the database" again. The C1 roadmap row itself stays removed, because the item is now scheduled inside Mark 1 and lives in B4. Say if the row should come back as well.
+- **The strict behaviour for a directory missing a method stays.**
+- **PR 8:** the request is canonicalized once, and that one copy feeds both the fingerprint and policy (M1 plan drift note).
+- **The sweep script stays a follow-up PR.**
+
+Found while doing this, and fixed:
+
+- **A flaky test of mine.** During the sweep, "the generators reach every tier" failed once for a reason that had nothing to do with the mutation. Measured over 300,000 draws: one rule (`blocked_agent_on_behalf_of_not_owner`) came out of 0.22% of generated requests, so that test missed it about once in 830 runs.
+- **The cause was a bigger weakness: the property generators drew evenly, and 95.5% of generated requests ended blocked** (70% as an unknown requester). So the properties about who may decide ran on about 22 useful cases out of 500. The generators now lean toward a requester that exists under the kind it claims and an owner who is a person. Measured after: about 40% of requests get past the door, 28% reach a team and 12% the fallback. All eight properties hold on the new mix. The coverage test now counts: each tier, route and rule must come out of at least 0.5% of 4,000 runs (each comes out at 2% or more), fewer than 70% may end blocked, and more than 15% must reach a team. Run 30 times in a row with no failure.
+
+**Counts.** Tests: 348 (the same number: tests were changed and extended, none added). Sweep: 203 mutations, all 203 fail a test; this replaces the count of 190 above. Rows Z1 to Z13 are new.

@@ -27,7 +27,12 @@ export default defineConfig(
     // is still caught. The text scan in
     // engine/test/unit/policy/purity.test.ts stays as a second net.
     // https://eslint.org/docs/latest/rules/no-restricted-globals
-    files: ['engine/src/policy/**/*.ts', 'engine/src/directory/**/*.ts'],
+    files: [
+      'engine/src/policy/**/*.ts',
+      'engine/src/directory/**/*.ts',
+      // The one file outside the two folders that policy imports a value from.
+      'engine/src/canonical/canonical.ts',
+    ],
     rules: {
       'no-restricted-globals': [
         'error',
@@ -46,6 +51,12 @@ export default defineConfig(
           'require',
           'XMLHttpRequest',
           'WebSocket',
+          // Output is a side effect, Intl can read the clock and the
+          // locale, and a Promise is asynchronous work without the
+          // keywords.
+          'console',
+          'Intl',
+          'Promise',
         ].map((name) => ({ name, message: 'Policy must stay pure (ADR 0003).' })),
       ],
       'no-restricted-properties': [
@@ -57,6 +68,22 @@ export default defineConfig(
         { selector: 'ImportExpression', message: 'No dynamic import in policy (ADR 0003).' },
         { selector: 'AwaitExpression', message: 'Policy is synchronous (ADR 0003).' },
         { selector: ':function[async=true]', message: 'Policy is synchronous (ADR 0003).' },
+        // (() => 0).constructor('return this')() builds code from text
+        // without the word Function. A class's own constructor(...) is a
+        // different node and is not matched.
+        {
+          selector: "MemberExpression[computed=false][property.name='constructor']",
+          message: 'No .constructor in policy: it reaches the Function constructor (ADR 0003).',
+        },
+        {
+          selector: "MemberExpression[computed=true][property.value='constructor']",
+          message: 'No ["constructor"] in policy: it reaches the Function constructor (ADR 0003).',
+        },
+        // import.meta is where a module learns its own path and more.
+        {
+          selector: "MetaProperty[meta.name='import']",
+          message: 'No import.meta in policy (ADR 0003).',
+        },
       ],
       'no-eval': 'error',
       'no-new-func': 'error',

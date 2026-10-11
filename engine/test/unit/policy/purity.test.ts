@@ -36,6 +36,14 @@ const BANNED: readonly (readonly [string, RegExp])[] = [
   ['setInterval', /\bsetInterval\b/],
   ['require(', /\brequire\s*\(/],
   ['import(', /\bimport\s*\(/],
+  // Five ways in that a review of this scan found it missed: output, a
+  // clock behind Intl, asynchronous work with no keyword, code built from
+  // text through a function's constructor, and import.meta.
+  ['console', /\bconsole\b/],
+  ['Intl', /\bIntl\b/],
+  ['Promise', /\bPromise\b/],
+  ['.constructor', /\.\s*constructor\b|\[\s*['"`]constructor['"`]\s*\]/],
+  ['import.meta', /\bimport\s*\.\s*meta\b/],
   // Module level holds const only, so no file can keep a value that changes
   // from one decision to the next. (A const object can still be changed
   // from inside; property P8 is the tripwire for that.)
@@ -177,6 +185,17 @@ test('the scan catches each banned word, an outside import and a leaving import'
       "export { x } from '../other/thing.ts';",
     ];
     writeFileSync(join(root, 'policy', 'bad.ts'), `${lines.join('\n')}\n`);
+    // The five gaps a review found: output, a clock behind Intl, work that
+    // is asynchronous with no keyword, code built from text, import.meta.
+    const gaps = [
+      "console.log('x');",
+      'const a = new Intl.DateTimeFormat().format();',
+      'const b = Promise.resolve(1).then(() => 2);',
+      "const c = (() => 0).constructor('return this')();",
+      "const d = (() => 0)['constructor']('return this')();",
+      'const e = import.meta.url;',
+    ];
+    writeFileSync(join(root, 'policy', 'gaps.ts'), `${gaps.join('\n')}\n`);
     // Imports wrapped over several lines, the way a formatter leaves them.
     const wrapped = [
       'import {',
@@ -250,6 +269,12 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'policy/bad.ts:8 eval',
       'policy/bad.ts:9 new Function',
       'policy/deep/bad.ts:1 Date',
+      'policy/gaps.ts:1 console',
+      'policy/gaps.ts:2 Intl',
+      'policy/gaps.ts:3 Promise',
+      'policy/gaps.ts:4 .constructor',
+      'policy/gaps.ts:5 .constructor',
+      'policy/gaps.ts:6 import.meta',
       'policy/levels.ts:1 module-level let or var',
       'policy/levels.ts:2 module-level let or var',
       'policy/levels.ts:3 module-level let or var',
@@ -275,6 +300,13 @@ test('ordinary words and allowed imports do not trip it', () => {
       '// a date, a processed list, a fetched snapshot, awaiting nothing',
       'const updated = evaluateWithBase(mandate);',
       'const important = requirement(reimport);',
+      '// a promise kept, an international call, the meta, a consoled user',
+      'class Kind {',
+      '  constructor(name) {',
+      '    this.name = name;',
+      '  }',
+      '}',
+      'const promised = constructorName + consoles + importMeta;',
       "import type { Request } from '../request/types.ts';",
       "import { combine } from './combine.ts';",
       "import { NAME_PATTERN } from '../policy/names.ts';",

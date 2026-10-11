@@ -400,12 +400,14 @@ single-tenant.
   1 pending request at a time, a person a few, admins more. Over the cap, the
   request is refused with a clear reason and the owner alerted. Nothing is
   held or queued.
-- **Outage alert (M1b, with the Entra adapter).** When the engine can't
-  decide at all because the directory is down, someone is paged now. This is
-  its own urgent channel, separate from friction reports, which are "fix
-  later". One alert per outage, not one per request. The requester sees only
+- **Outage alert.** When the engine can't decide at all because the
+  directory or the database is down, someone is paged now. This is its own
+  urgent channel, separate from friction reports, which are "fix later".
+  One alert per outage, not one per request. The requester sees only
   "temporarily unavailable, try again" and a reference id, and nothing is
-  stored.
+  stored. One channel for both: the directory side is built in M1b with the
+  Entra adapter, the database side with the first PR that writes to the
+  database.
 
 ## B5. Policy
 
@@ -739,8 +741,9 @@ ReQ as the inbox in front of them.
   happens when nobody is left (the tenant Owner as fallback, then Blocked),
   and that Mark 1 has no delegation. One row added to B8: a requester who
   claims to act for someone else. After the reviews of PR 7: an outage alert,
-  its own urgent channel and separate from friction reports, is added to B4
-  for M1b, where the Entra adapter is built.
+  its own urgent channel and separate from friction reports, is added to B4.
+  It covers the directory (built in M1b with the Entra adapter) and the
+  database (built with the first PR that writes to it).
 - **October 4, 2026: M1 plan accepted.** M1 is the engine core (policy,
   lifecycle, record); the API and sign-in become M1b (B1). Friction reports
   added to the engine core (B2, B3, ADR 0007). Three tables added to B3.

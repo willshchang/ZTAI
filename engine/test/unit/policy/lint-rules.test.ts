@@ -25,6 +25,8 @@ async function rulesFor(code: string, file: string): Promise<string[]> {
 
 const POLICY = 'engine/src/policy/example.ts';
 const DIRECTORY = 'engine/src/directory/example.ts';
+// The one file outside the two folders that policy imports a value from.
+const CANONICAL = 'engine/src/canonical/canonical.ts';
 
 const BANNED: readonly (readonly [string, string])[] = [
   ['export const a = process.env.X;', 'no-restricted-globals'],
@@ -46,6 +48,15 @@ const BANNED: readonly (readonly [string, string])[] = [
   ['setImmediate(() => undefined);', 'no-restricted-globals'],
   ['queueMicrotask(() => undefined);', 'no-restricted-globals'],
   ["export const a = require('node:fs');", 'no-restricted-globals'],
+  ["console.log('x');", 'no-restricted-globals'],
+  ['const c = console; c.warn(1);', 'no-restricted-globals'],
+  ['export const a = new Intl.DateTimeFormat().format();', 'no-restricted-globals'],
+  ['export const a = Promise.resolve(1).then(() => 2);', 'no-restricted-globals'],
+  ['export const a = new Promise(() => undefined);', 'no-restricted-globals'],
+  ["export const a = (() => 0).constructor('return this')();", 'no-restricted-syntax'],
+  ["export const a = (() => 0)['constructor']('return this')();", 'no-restricted-syntax'],
+  ['export const a = import.meta.url;', 'no-restricted-syntax'],
+  ['export const a = import.meta.dirname;', 'no-restricted-syntax'],
   ['export const a = Math.random();', 'no-restricted-properties'],
   ["export const a = eval('1');", 'no-eval'],
   ["export const a = new Function('return 1');", 'no-new-func'],
@@ -56,7 +67,7 @@ const BANNED: readonly (readonly [string, string])[] = [
 
 test('each impure use is an error in the policy folder and the directory folder', async () => {
   for (const [code, rule] of BANNED) {
-    for (const file of [POLICY, DIRECTORY]) {
+    for (const file of [POLICY, DIRECTORY, CANONICAL]) {
       const rules = await rulesFor(code, file);
       assert.ok(rules.includes(rule), `${file}: ${code} gave [${rules.join(', ')}]`);
     }
@@ -72,20 +83,36 @@ test('the words alone are fine: in a comment, a message or a name', async () => 
     'export function evaluate(crypto: number): number {',
     '  return crypto + Math.max(1, 2);',
     '}',
+    '// a promise kept, a console table, an international call, import meta',
+    'export class Kind {',
+    '  readonly name: string;',
+    '  constructor(name: string) {',
+    '    this.name = name;',
+    '  }',
+    '}',
+    'export const words = { console: 1, Intl: 2, Promise: 3, constructor: 4 };',
   ].join('\n');
   assert.deepEqual(await rulesFor(code, POLICY), []);
 });
 
 test('the rules are scoped: the same code is not an error elsewhere in the engine', async () => {
-  for (const file of ['engine/src/record/example.ts', 'engine/test/unit/policy/example.test.ts']) {
+  for (const file of [
+    'engine/src/record/example.ts',
+    'engine/src/canonical/fingerprint.ts',
+    'engine/test/unit/policy/example.test.ts',
+  ]) {
     const rules = await rulesFor('export const a = Date.now() + Math.random();', file);
     assert.deepEqual(rules, []);
   }
 });
 
 test('the real policy and directory files pass these rules', async () => {
-  const results = await eslint.lintFiles(['engine/src/policy/**/*.ts', 'engine/src/directory/**/*.ts']);
-  assert.ok(results.length >= 9);
+  const results = await eslint.lintFiles([
+    'engine/src/policy/**/*.ts',
+    'engine/src/directory/**/*.ts',
+    CANONICAL,
+  ]);
+  assert.ok(results.length >= 10);
   for (const result of results) {
     assert.deepEqual(
       result.messages.map((message) => `${message.ruleId}: ${message.message}`),
