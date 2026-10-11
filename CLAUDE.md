@@ -30,6 +30,7 @@ From the repo root:
 - **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
 - **Big decisions get an ADR** in `docs/adr/`.
 - **Commit messages:** `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`.
+- **Naming.** Write a plan step and its GitHub number together: M1-4 (#9). A follow-up outside the plan is M1-3 follow-up (#8). PR titles start with the step (`M1-4: ...`). Use it in the handoff, PR titles, commit messages and plan files. Merged PRs and past commits keep the names they have.
 
 ## Workflow
 - Start non-trivial work in plan mode. The accepted plan is committed as `docs/plans/<date>-<name>.md` before the code. If the build drifts, update the plan in the same PR.

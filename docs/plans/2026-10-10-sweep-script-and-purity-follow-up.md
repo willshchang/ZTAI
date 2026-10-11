@@ -170,4 +170,10 @@ The reviewer confirmed the J1 fix on Linux at `6c8d691`: caught by name in 14 se
 - **The rule is in `judge.ts`** (`SLOW_FACTOR`, `isSlow`, `formatTime`, `summaryLine`), with tests. Entries L1 to L5 break it.
 - The time is measured in the runner with `performance.now()` around the child process. The runner is not policy code, so the purity rules don't apply to it.
 
+What the first full run with times showed (commit `a6511ef`, Windows): 227 entries, all caught by a fixed test, none slow. Baseline 2.3 seconds for the engine tests and 4.5 for the hook tests. The slowest entries are the six hook entries at about 4 seconds, which is their own baseline. Not exercised: no real entry is slow today, so the SLOW mark has only been seen in unit tests.
+
+### Naming, from 2026-10-11
+
+Decided by Will while this PR was open, and added to `CLAUDE.md` under Conventions. A plan step and its GitHub number are written together: M1-4 (#9). A follow-up outside the plan is named after the step it follows: this PR is **M1-3 follow-up (#8)**, and PR 3 of the M1 plan is M1-3 (#7). PR titles start with the step. Merged PRs and past commits keep the names they have, so the text above this section still says "PR 3" and "PR 8"; from here on the new form is used.
+
 A lesson for later entries, also true of StrykerJS when it comes: a test that starts a child process from a value under test needs to check that value first, or a mutation can turn it into a loop.
