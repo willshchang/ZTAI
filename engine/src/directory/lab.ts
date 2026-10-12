@@ -26,12 +26,6 @@ export const LAB_DIRECTORY_DATA: DirectoryData = {
       allowed_types: ['access', 'agent_permission'],
       pending_cap: 1,
     },
-    {
-      id: 'lab-agent-ticket',
-      owner: 'lab-person-03',
-      allowed_types: ['access'],
-      pending_cap: 1,
-    },
   ],
   teams: [
     { id: 'lab_it', members: ['lab-person-03'] },

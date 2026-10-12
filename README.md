@@ -2,7 +2,7 @@
 
 **ZTAI** is a Zero Trust engine for the AI era: every action, by a person or an agent, gets a verified identity, a policy decision and a record. **ReQ** is the first app built on it: the place a person decides when the policy says "this needs a person".
 
-Status: Mark 1, milestone M1 (engine core) in progress. Built so far: canonical JSON, the fingerprint, the request validator and the base policy rules. No database, API or app code yet.
+Status: Mark 1, milestone M1 (engine core) in progress. Built so far: canonical JSON, the fingerprint, the request validator, the base policy rules and the two request types of Mark 1 (Access and Agent permission) with their blast radius lists. Policy is not called by anything yet. No database, API or app code yet.
 
 ## Where things are
 

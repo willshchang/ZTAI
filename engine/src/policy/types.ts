@@ -48,6 +48,13 @@ export interface TypeOutcome extends Outcome {
   // added to a group). They are removed from the entitled set like the
   // requester.
   readonly subjects?: readonly string[];
+  // What the request gives, how long it lasts and whether it can be undone:
+  // one to three lines of fixed text, in the order they are shown. Needed
+  // unless the tier is blocked.
+  readonly blast_radius?: readonly string[];
+  // Flags for a friction report. Only on a blocked answer, and only flags
+  // the type declares (TypePolicy.friction_flags).
+  readonly friction?: readonly FrictionFlag[];
 }
 
 // Who decides when nobody on the owning team can. Mark 1 has one value: the
@@ -64,6 +71,9 @@ export interface TypeDecider {
 export interface TypePolicy {
   readonly type: string;
   readonly fallback: Fallback;
+  // The friction flags this type may raise, each as an exact pair of
+  // blocked_on and code. Left out, the type may raise none.
+  readonly friction_flags?: readonly FrictionFlag[];
   create(): TypeDecider;
 }
 
@@ -97,8 +107,10 @@ export interface Removal {
 
 // A note for PR 11 to file a friction report (ADR 0007). Nothing is filed
 // by policy itself.
+export type BlockedOn = 'missing_fact' | 'unknown_type' | 'other';
+
 export interface FrictionFlag {
-  readonly blocked_on: 'missing_fact' | 'unknown_type' | 'other';
+  readonly blocked_on: BlockedOn;
   readonly code: string;
 }
 
@@ -116,6 +128,9 @@ export interface PolicyResult {
   readonly team: string | null;
   // The ids that may decide, sorted. Empty when blocked.
   readonly entitled: readonly string[];
+  // What the approver is shown, as the type policy gave it, in order. Empty
+  // when blocked.
+  readonly blast_radius: readonly string[];
   readonly removals: readonly Removal[];
   readonly friction: readonly FrictionFlag[];
 }

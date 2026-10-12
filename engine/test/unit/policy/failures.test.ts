@@ -14,7 +14,7 @@ import { createRegistry } from '../../../src/policy/registry.ts';
 import type { Registry } from '../../../src/policy/registry.ts';
 import type { Facts, FactsStep, TypeOutcome, TypePolicy } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
-import { NOT_PAUSED, REGISTRY, facts, looseDirectory, request, BASE_DATA, typePolicy } from './fixtures.ts';
+import { LINES, NOT_PAUSED, REGISTRY, facts, looseDirectory, request, BASE_DATA, typePolicy } from './fixtures.ts';
 
 const POLICY_ERROR = {
   tier: 'blocked',
@@ -25,6 +25,7 @@ const POLICY_ERROR = {
   route: 'none',
   team: null,
   entitled: [],
+  blast_radius: [],
   removals: [],
   friction: [{ blocked_on: 'other', code: 'type_policy_error' }],
 };
@@ -57,7 +58,7 @@ test('whatever a type policy throws, it never escapes', () => {
     'a string',
     undefined,
     null,
-    { tier: 'auto_approve', rule: 'thrown_rule', team: 'finance' },
+    { tier: 'auto_approve', rule: 'thrown_rule', team: 'finance', blast_radius: LINES },
   ];
   for (const value of thrown) {
     broken(
@@ -104,7 +105,7 @@ test('an answer that throws when it is read never escapes either', () => {
 test('a throw never grants: a policy that throws after deciding is still blocked', () => {
   const registry = createRegistry([
     typePolicy('auto_then_throws', (): TypeOutcome => {
-      const answer: TypeOutcome = { tier: 'auto_approve', rule: 'would_approve', team: 'finance' };
+      const answer: TypeOutcome = { tier: 'auto_approve', rule: 'would_approve', team: 'finance', blast_radius: LINES };
       if (answer.tier === 'auto_approve') throw new Error('late failure');
       return answer;
     }),
@@ -210,7 +211,7 @@ test('a directory that fails inside a type policy is a directory failure, not a 
   const registry = createRegistry([
     typePolicy('reads_directory', (_input, view): TypeOutcome => {
       view.directory.teamMembers('it');
-      return { tier: 'escalation', rule: 'reads_rule', team: 'finance' };
+      return { tier: 'escalation', rule: 'reads_rule', team: 'finance', blast_radius: LINES };
     }),
   ]);
   both(registry, request({ type: 'reads_directory' }), failingAt('teamMembers', 'it'), 'type_policy_lookup');

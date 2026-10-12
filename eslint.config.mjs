@@ -24,6 +24,39 @@ export default defineConfig(
     languageOptions: { globals: globals.node },
   },
   {
+    // Only the registry's wiring may import a type policy file, so there is
+    // no way to a type policy around the base rules (proposal B5). The scan
+    // in engine/test/unit/policy/type-imports.test.ts is the second net.
+    // https://eslint.org/docs/latest/rules/no-restricted-imports
+    files: ['**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^|/)(access|agent-permission)(\\.[cm]?[jt]s)?$',
+              message: 'Only engine/src/policy/request-types.ts imports a type policy file.',
+            },
+          ],
+        },
+      ],
+      // The same for a dynamic import, which the rule above does not see.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ImportExpression[source.value=/(^|\\/)(access|agent-permission)(\\.[cm]?[jt]s)?$/]',
+          message: 'Only engine/src/policy/request-types.ts imports a type policy file.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['engine/src/policy/request-types.ts'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
     // Policy is a pure function: no clock, no random numbers, no network,
     // no timers, no code built from text (ADR 0003, threat model E8). These
     // rules look at how a name is used, so a word in a comment or in a
