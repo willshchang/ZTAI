@@ -592,7 +592,10 @@ test('P12: an Agent permission request that aims at a tenant Owner is always blo
     fc.property(realDataArbitrary, permissionRequest, stateArbitrary, (data, request, state) => {
       const facts = factsOf(data);
       const target = facts.directory.person(request.params.user as string);
-      if (target === undefined || !target.roles.includes('owner')) return;
+      // Who is an Owner is asked of the directory, the way the fallback
+      // asks: everyone on that list must be out of an agent's reach.
+      const isOwner = facts.directory.tenantOwners().includes(request.params.user as string);
+      if (target === undefined || (!isOwner && !target.roles.includes('owner'))) return;
       const result = REQUEST_TYPES.evaluate(request, facts, state);
       assert.equal(result.tier, 'blocked');
       assert.deepEqual(result.entitled, []);
