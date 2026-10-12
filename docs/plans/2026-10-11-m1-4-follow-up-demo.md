@@ -102,4 +102,19 @@ Anything under `.claude/`, the verifier hook and the sweep runner (PR B). Callin
 
 ## Drift from the plan
 
-Kept current as the build goes. Empty at the start.
+Kept current as the build goes.
+
+- **The PR is #12.** The plan commit was made before the number existed, so its subject has no number; every later commit has `(#12)`.
+- **The baseline on `main` (`48ead2b`) was green:** `npm ci` (0 vulnerabilities), typecheck and lint clean, 455 engine tests, 98 hook tests.
+- **The OWASP check changed the row.** E14 was tagged ASI02 and ASI03. Against the official text (OWASP Top 10 for Agentic Applications 2026, version 2026, December 2025) it is now ASI01, ASI02 and ASI09:
+  - ASI02, Tool Misuse and Exploitation, stays. The document: "the agent operates within its authorized privileges but applies a legitimate tool in an unsafe or unintended way". That is an agent using an action it is allowed to ask for against the Owner.
+  - ASI03, Identity and Privilege Abuse, goes. It is about escalating access through delegation chains, inherited credentials and role inheritance, and the document sets it apart from ASI02, which it calls the "unsafe use of already granted privilege". In E14 the agent gains no privilege.
+  - ASI01, Agent Goal Hijack, is added for the attacker case: "attackers can manipulate an agent's objectives, task selection, or decision pathways", through poisoned data among other ways. The row says "by a mistake in what feeds it or by an attacker".
+  - ASI09, Human-Agent Trust Exploitation, is added for the approver: the risk "is amplified when humans over-rely on autonomous recommendations or unverifiable rationales, approving actions without independent validation". The row says "a tired approver lets it through", and that is why the control blocks by rule and does not send it to a person.
+  - ASI10, Rogue Agents, was weighed and left out: it is about an agent whose own behaviour has drifted, "not the initial intrusion itself".
+  - Only E14 was checked. The other rows keep the tags they had; a pass over all of them is a separate piece of work.
+- **The demo's made-up type is `tenant_admin_grant`.** Case 6 also prints what the same request gets when sent plainly under that type (refused), measured in the run, not typed in.
+- **A case's text has three parts:** the heading and the request (written by the demo from the request it built), the decision (from `describeResult`, which is given only the result), and for case 6 the notes on the read count. The test in decision 7 runs over all three parts together, so the heading and the notes can't name another tier or rule either.
+- **`describeResult` also prints the other rules that fired** ("Also fired"), so a result renamed by the fallback or the kill switch shows the type's own rule too. None of the six cases has one.
+- **Existing sweep entry A23b follows the scan's folder list,** which now has `demo` in it.
+- **Two sweep entries, ids B1 and B2:** the owner role name changed, and the import scan skips `engine/demo`.
