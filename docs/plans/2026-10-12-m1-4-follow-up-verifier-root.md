@@ -170,3 +170,7 @@ Kept current as the build goes.
   - "Git commands from a subfolder (they work there)" under "Not in this PR" was wrong for a path given from the root. Making the hook enforce it is left as a decision for Will: it could refuse a git path that does not start with `:/`.
 - **Nit, fixed:** the test that the hook never prints a decision matched the words "allow" and "approve" anywhere in the output, which holds the repo's path. It now matches key names.
 - **Nits, noted above:** the unused ids, and the tool name on git commands.
+
+**The full sweep** (at `4eb90d9`): 373 mutations, 373 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.7 s (engine), 3.6 s (hooks), 9.2 s (claude-hooks). It took 27 minutes 34 seconds, against about seven before this PR: the 74 new entries run the Claude Code hook tests, about 9 seconds each. `CLAUDE.md` now says about 28 minutes. The commit after it changes docs only.
+
+**Still to do, with Will:** live check 3 (a renamed hook file blocks, once for each hook) and live check 4 (a session started inside `engine/`). Rows B4 and B10 say "not yet exercised" for both until then.
