@@ -20,6 +20,7 @@
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
     "sweep": "npm run sweep --workspace engine --",
+    "demo": "npm run demo --workspace engine",
     "test:hooks": "node --test .claude/hooks/protect-paths.test.mjs .claude/hooks/verifier-commands.test.mjs .claude/hooks/hook-registration.test.mjs .githooks/git-hooks.test.mjs"
   },
   "devDependencies": {

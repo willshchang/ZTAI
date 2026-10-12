@@ -1872,8 +1872,8 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "A23b",
     file: "engine/test/unit/policy/type-imports.test.ts",
     what: "import scan: skip engine/test",
-    find: "const SCANNED = ['src', 'test', 'sweep'];",
-    replace: "const SCANNED = ['src', 'sweep'];",
+    find: "const SCANNED = ['src', 'test', 'sweep', 'demo'];",
+    replace: "const SCANNED = ['src', 'sweep', 'demo'];",
   },
   {
     id: "A23c",
@@ -2144,5 +2144,12 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "the owner role name is changed",
     find: "export const OWNER_ROLE = 'owner';",
     replace: "export const OWNER_ROLE = 'owners';",
+  },
+  {
+    id: "B2",
+    file: "engine/test/unit/policy/type-imports.test.ts",
+    what: "import scan: skip engine/demo",
+    find: "const SCANNED = ['src', 'test', 'sweep', 'demo'];",
+    replace: "const SCANNED = ['src', 'test', 'sweep'];",
   },
 ];
