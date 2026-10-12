@@ -4,6 +4,8 @@
 
 Status: Mark 1, milestone M1 (engine core) in progress. Built so far: canonical JSON, the fingerprint, the request validator, the base policy rules and the two request types of Mark 1 (Access and Agent permission) with their blast radius lists. Policy is not called by anything yet. No database, API or app code yet.
 
+To see policy decide, run `npm run demo` from the repo root (after `npm ci`). It sends six requests through the policy registry against the lab list, two ordinary ones and an attack story by an agent, and prints each decision in plain words. Lab data only; nothing is executed.
+
 ## Where things are
 
 | What | Where |

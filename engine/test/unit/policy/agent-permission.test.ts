@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { LAB_DIRECTORY } from '../../../src/directory/lab.ts';
+import { createStaticDirectory } from '../../../src/directory/static.ts';
+import { OWNER_ROLE } from '../../../src/policy/names.ts';
 import { REQUEST_TYPES } from '../../../src/policy/request-types.ts';
 import type { Facts, PolicyResult } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
@@ -301,6 +303,44 @@ test('an agent can not aim at a tenant Owner', () => {
       false,
     );
   }
+});
+
+test('everyone the directory lists as a tenant Owner is a protected user', () => {
+  // The fallback asks the directory who the Owners are; the protected user
+  // check reads the role on the person. Both use one role name (names.ts),
+  // so nobody on the fallback list can be left in an agent's reach.
+  const directories = [
+    LAB_DIRECTORY,
+    createStaticDirectory({
+      people: [
+        { id: 'p-one', roles: [OWNER_ROLE], pending_cap: 3 },
+        { id: 'p-two', roles: ['it_admin', OWNER_ROLE], pending_cap: 3 },
+        { id: 'p-three', roles: [OWNER_ROLE, 'security'], pending_cap: 3 },
+        { id: 'p-four', roles: ['security'], pending_cap: 3 },
+        { id: 'p-five', roles: [], pending_cap: 3 },
+      ],
+      agents: [{ id: 'a-jml', owner: 'p-four', allowed_types: ['agent_permission'], pending_cap: 1 }],
+      teams: [{ id: 'lab_security', members: ['p-four', 'p-five'] }],
+    }),
+  ];
+  assert.equal(OWNER_ROLE, 'owner');
+  for (const directory of directories) {
+    const owners = directory.tenantOwners();
+    assert.ok(owners.length > 0);
+    const requester = directory === LAB_DIRECTORY ? JML : A_JML;
+    for (const user of owners) {
+      for (const action of ACTIONS) {
+        const result = ask({ requester, action, params: { user } }, { directory });
+        blockedBy(result, 'agent_permission_protected_user', `${user} ${action}`);
+        assert.deepEqual(result.friction, [PROTECTED], `${user} ${action}`);
+      }
+    }
+  }
+  // And the other way: someone who is not on that list is not protected.
+  const [, built] = directories;
+  assert.deepEqual(built?.tenantOwners(), ['p-one', 'p-two', 'p-three']);
+  const other = ask({ requester: A_JML, params: { user: 'p-five' } }, { directory: built ?? LAB_DIRECTORY });
+  assert.equal(other.tier, 'escalation');
 });
 
 test('the owner role protects wherever it sits in the list; no other role does', () => {

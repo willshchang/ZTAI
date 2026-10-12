@@ -1872,8 +1872,8 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "A23b",
     file: "engine/test/unit/policy/type-imports.test.ts",
     what: "import scan: skip engine/test",
-    find: "const SCANNED = ['src', 'test', 'sweep'];",
-    replace: "const SCANNED = ['src', 'sweep'];",
+    find: "const SCANNED = ['src', 'test', 'sweep', 'demo'];",
+    replace: "const SCANNED = ['src', 'sweep', 'demo'];",
   },
   {
     id: "A23c",
@@ -1914,22 +1914,22 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "A26",
     file: POLICY_FOLDER + "agent-permission.ts",
     what: "agent permission: drop the protected user check",
-    find: "if (person.roles.includes(PROTECTED_ROLE)) {",
+    find: "if (person.roles.includes(OWNER_ROLE)) {",
     replace: "if (false) {",
   },
   {
     id: "A27a",
     file: POLICY_FOLDER + "agent-permission.ts",
     what: "agent permission: protect a different role",
-    find: "const PROTECTED_ROLE = 'owner';",
-    replace: "const PROTECTED_ROLE = 'it_admin';",
+    find: "if (person.roles.includes(OWNER_ROLE)) {",
+    replace: "if (person.roles.includes('it_admin')) {",
   },
   {
     id: "A27b",
     file: POLICY_FOLDER + "agent-permission.ts",
     what: "agent permission: protect nobody who holds two roles",
-    find: "if (person.roles.includes(PROTECTED_ROLE)) {",
-    replace: "if (person.roles.length === 1 && person.roles.includes(PROTECTED_ROLE)) {",
+    find: "if (person.roles.includes(OWNER_ROLE)) {",
+    replace: "if (person.roles.length === 1 && person.roles.includes(OWNER_ROLE)) {",
   },
   {
     id: "A28",
@@ -2135,5 +2135,21 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "keep the flag from the type answer, not a copy",
     find: "    flags.push(Object.freeze({ blocked_on: blocked_on as FrictionFlag['blocked_on'], code }));",
     replace: "    flags.push(raw as unknown as FrictionFlag);",
+  },
+  // M1-4 follow-up (#12): the owner role name lives in names.ts, read by
+  // the directory and by Agent permission.
+  {
+    id: "B1",
+    file: "engine/src/policy/names.ts",
+    what: "the owner role name is changed",
+    find: "export const OWNER_ROLE = 'owner';",
+    replace: "export const OWNER_ROLE = 'owners';",
+  },
+  {
+    id: "B2",
+    file: "engine/test/unit/policy/type-imports.test.ts",
+    what: "import scan: skip engine/demo",
+    find: "const SCANNED = ['src', 'test', 'sweep', 'demo'];",
+    replace: "const SCANNED = ['src', 'test', 'sweep'];",
   },
 ];

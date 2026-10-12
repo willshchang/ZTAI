@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "sweep": "node sweep/sweep.ts"
+    "sweep": "node sweep/sweep.ts",
+    "demo": "node demo/main.ts"
   },
   "devDependencies": {
     "fast-check": "^4.10.2"

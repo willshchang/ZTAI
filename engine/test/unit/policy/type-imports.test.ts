@@ -23,7 +23,7 @@ import * as wiring from '../../../src/policy/request-types.ts';
 
 const ENGINE = join(import.meta.dirname, '..', '..', '..');
 const ROOT = join(ENGINE, '..');
-const SCANNED = ['src', 'test', 'sweep'];
+const SCANNED = ['src', 'test', 'sweep', 'demo'];
 const WIRING = 'src/policy/request-types.ts';
 
 // A quoted path whose last part is one of the two files, with or without
@@ -89,6 +89,7 @@ test('the scan reads the folders it names, the tests and the sweep included', ()
   assert.ok(seen('src').includes(path('policy', 'agent-permission.ts')));
   assert.ok(seen('test').includes('unit/policy/access.test.ts'));
   assert.ok(seen('sweep').includes('mutations.ts'));
+  assert.ok(seen('demo').includes('demo.ts'));
 });
 
 test('the wiring exports the registry and nothing else', () => {
@@ -105,6 +106,7 @@ test('the scan catches an import, a wrapped one, a dynamic one and a re-export, 
     mkdirSync(join(root, 'src', 'intake'), { recursive: true });
     mkdirSync(join(root, 'test', 'unit'), { recursive: true });
     mkdirSync(join(root, 'sweep'));
+    mkdirSync(join(root, 'demo'));
     mkdirSync(join(root, 'docs'));
     const write = (file: string, text: string): void => writeFileSync(join(root, file), `${text}\n`);
     write('src/policy/request-types.ts', `${SAMPLES.plain}\n${SAMPLES.wrapped}`);
@@ -114,11 +116,13 @@ test('the scan catches an import, a wrapped one, a dynamic one and a re-export, 
     write('src/intake/again.ts', `${SAMPLES.reexport}\n${SAMPLES.reexport_all}`);
     write('test/unit/some.test.ts', SAMPLES.type_only ?? '');
     write('sweep/entry.ts', SAMPLES.no_extension ?? '');
+    write('demo/show.ts', SAMPLES.plain ?? '');
     write('src/intake/fine.ts', FINE);
     // Not a .ts file, and not a scanned folder.
     write('src/intake/notes.md', SAMPLES.plain ?? '');
     write('docs/other.ts', SAMPLES.plain ?? '');
     assert.deepEqual(scan(root, SCANNED), [
+      'demo/show.ts access',
       'src/intake/again.ts access',
       'src/intake/again.ts agent-permission',
       'src/intake/dynamic.ts access',

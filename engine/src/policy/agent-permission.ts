@@ -11,15 +11,11 @@
 //
 // Only the registry's wiring (request-types.ts) imports this file.
 
-import { ID_PATTERN } from './names.ts';
+import { ID_PATTERN, OWNER_ROLE } from './names.ts';
 import type { Facts, FrictionFlag, PolicyInput, TypeOutcome, TypePolicy } from './types.ts';
 
 // The team that decides every request of this type.
 const TEAM = 'lab_security';
-
-// An agent may not aim at a person who holds this role. A role here makes a
-// request stricter, never looser.
-const PROTECTED_ROLE = 'owner';
 
 interface Action {
   readonly rule: string;
@@ -88,8 +84,9 @@ function decide(input: PolicyInput, facts: Facts): TypeOutcome {
   }
 
   // An agent aiming at a tenant Owner is a mistake worth knowing about, or
-  // an attack. Blocked, not sent to a person, and flagged.
-  if (person.roles.includes(PROTECTED_ROLE)) {
+  // an attack. Blocked, not sent to a person, and flagged. The role makes
+  // the request stricter, never looser.
+  if (person.roles.includes(OWNER_ROLE)) {
     return blocked('agent_permission_protected_user', [PROTECTED_USER_TARGET]);
   }
 
