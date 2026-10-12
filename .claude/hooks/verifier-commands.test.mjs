@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -142,23 +142,121 @@ allowed('git diff', [
   'git diff main...HEAD',
   'git diff --stat main...HEAD',
   'git diff --cached',
-  'git diff HEAD~1 HEAD^ -- engine/src/index.ts',
-  'git diff main...HEAD -- .claude/hooks/protect-paths.mjs',
+  'git diff HEAD~1 HEAD^ -- :/engine/src/index.ts',
+  'git diff main...HEAD -- :/.claude/hooks/protect-paths.mjs',
   'git diff -U0 --name-only',
   'git diff --exit-code',
   'git diff --text',
   // A path that starts with :/ is read from the repo root, whatever folder
-  // the shell is in. The verifier is told to write its paths this way.
+  // the shell is in. After "--" it is the only form let through.
   'git diff main...HEAD -- :/engine/src/index.ts',
   'git diff main...HEAD -- :/docs/THREAT_MODEL.md :/.claude/settings.json',
+  'git diff main...HEAD -- :/',
+  'git diff HEAD :/package.json',
+  'git diff origin/main HEAD~1',
 ]);
 allowed('git log', [
   'git log',
   'git log main..HEAD --oneline',
   'git log -5 --stat',
-  'git log -p -- docs/THREAT_MODEL.md',
+  'git log -p -- :/docs/THREAT_MODEL.md',
   'git log --pretty=oneline --no-merges',
 ]);
+blocked('a git path after -- that does not start with :/', [
+  'git diff main...HEAD -- docs/x.md',
+  'git diff HEAD~1 HEAD^ -- engine/src/index.ts',
+  'git diff main...HEAD -- .claude/hooks/protect-paths.mjs',
+  'git log -p -- docs/THREAT_MODEL.md',
+  'git status -- engine',
+  'git diff -- :/docs/x.md docs/y.md',
+  'git diff -- docs/y.md :/docs/x.md',
+  'git diff -- .',
+  'git diff -- :docs/x.md',
+  'git diff -- :x',
+  'git diff -- :',
+  'git diff -- /:/docs/x.md',
+  'git diff -- x:/docs/x.md',
+  'git diff -- --',
+  'git diff -- --stat',
+  'git diff -- -x',
+  'git diff -- HEAD',
+]);
+
+// Before "--", a name that exists in the session's folder is refused: git
+// would read it from that folder. A folder made here stands in for engine/.
+test('a git path before -- that exists in the session\'s folder is refused', () => {
+  const base = mkdtempSync(path.join(tmpdir(), 'ztai-cwd-'));
+  try {
+    const session = path.join(base, 'engine');
+    mkdirSync(path.join(session, 'src'), { recursive: true });
+    writeFileSync(path.join(session, 'package.json'), '{}');
+    writeFileSync(path.join(session, 'only-here.txt'), '');
+    const inFolder = (command, tool, cwd = session) => runRaw(JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      tool_name: tool,
+      cwd,
+      tool_input: { command },
+    }));
+
+    for (const tool of ['Bash', 'PowerShell']) {
+      // package.json is in the repo root too, only-here.txt is not: the
+      // name is looked up in the session's folder and nowhere else.
+      for (const c of [
+        'git diff HEAD package.json',
+        'git diff HEAD only-here.txt',
+        'git diff main...HEAD src',
+        'git diff HEAD src/',
+        'git diff HEAD ./package.json',
+        'git log -p package.json',
+        'git status src',
+        'git diff HEAD .',
+        'git diff only-here.txt -- :/docs/x.md',
+      ]) {
+        const result = inFolder(c, tool);
+        assertBlocked(result, `${tool}: ${c}`);
+        assert.match(result.stderr, /is refused: it names a file or folder in the session's folder/, c);
+        assert.match(result.stderr, /starting with ":\/"/, c);
+      }
+      // A revision, an option and a name that is not there pass: git reads
+      // the first two as what they are, and fails loudly on the third.
+      for (const c of [
+        'git diff main...HEAD',
+        'git diff HEAD~1',
+        'git diff origin/main',
+        'git diff HEAD~1 HEAD^',
+        'git log main..HEAD --oneline',
+        'git diff --stat main...HEAD',
+        'git diff HEAD missing.txt',
+        'git diff HEAD :/package.json',
+        'git diff HEAD -- :/package.json :/only-here.txt',
+        'git status',
+      ]) {
+        assertAllowed(inFolder(c, tool), `${tool}: ${c}`);
+      }
+      // After "--" the rule does not depend on what exists.
+      assertBlocked(inFolder('git diff HEAD -- package.json', tool), `${tool}: after --`);
+      assertBlocked(inFolder('git diff HEAD -- missing.txt', tool), `${tool}: after --, missing`);
+    }
+
+    // The folder is used only to refuse. With none given, or one that is not
+    // text, nothing can be looked up and the command is judged without it.
+    // Built by hand: inFolder() would turn a missing cwd into the folder.
+    const withCwd = (cwd, command) =>
+      runRaw(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command } }));
+    for (const cwd of [undefined, '', 42, null, [session]]) {
+      assertAllowed(withCwd(cwd, 'git diff HEAD package.json'), `cwd ${JSON.stringify(cwd)}`);
+      assertBlocked(withCwd(cwd, 'git diff HEAD -- package.json'), `cwd ${JSON.stringify(cwd)}, after --`);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('the message for a git path shows the :/ form', () => {
+  const { stderr } = run('git diff main...HEAD -- docs/x.md');
+  assert.match(stderr, /git path "docs\/x\.md" is refused: after "--" a path must start with ":\/"/);
+  assert.match(stderr, /write ":\/docs\/x\.md"/);
+});
 allowed('extra spaces and tabs between words', ['  git   status  ', 'git\tdiff\t--stat']);
 
 // The rewrite.
@@ -344,13 +442,20 @@ function workingShell(tool, candidates, realRoot) {
   return undefined;
 }
 
-function missingRootStopsTheLine(t, tool, candidates) {
+// CI sets ZTAI_REQUIRE_SHELLS=1 (.github/workflows/ci.yml). There a missing
+// shell fails the test: a runner that lost bash or pwsh must not turn the
+// run green by skipping.
+const SHELLS_REQUIRED = process.env.ZTAI_REQUIRE_SHELLS === '1';
+
+function missingRootStopsTheLine(t, tool, candidates, required = SHELLS_REQUIRED) {
   const base = mkdtempSync(path.join(tmpdir(), 'ztai-root-'));
   try {
     const realRoot = toForwardSlashes(base);
     const shell = workingShell(tool, candidates, realRoot);
     if (shell === undefined) {
-      t.skip(`no ${tool} shell here that runs the form from a real folder`);
+      const why = `no ${tool} shell here that runs the form from a real folder`;
+      if (required) assert.fail(`${why}, and ZTAI_REQUIRE_SHELLS is set`);
+      t.skip(why);
       return;
     }
     const [program, ...args] = shell;
@@ -383,6 +488,23 @@ test('Bash: a root that does not exist stops the line', (t) => {
 
 test('PowerShell: a root that does not exist stops the line', (t) => {
   missingRootStopsTheLine(t, 'PowerShell', POWERSHELL_CANDIDATES);
+});
+
+test('with no shell, the missing-root test skips, or fails where shells are required', () => {
+  const noShell = [['ztai-no-such-shell', '-c']];
+  for (const tool of ['Bash', 'PowerShell']) {
+    const skipped = [];
+    missingRootStopsTheLine({ skip: (why) => skipped.push(why) }, tool, noShell, false);
+    assert.equal(skipped.length, 1, `${tool}: skipped once`);
+    assert.match(skipped[0], /no (Bash|PowerShell) shell here/);
+
+    const never = { skip: () => assert.fail('a required shell must not be skipped') };
+    assert.throws(
+      () => missingRootStopsTheLine(never, tool, noShell, true),
+      /ZTAI_REQUIRE_SHELLS is set/,
+      `${tool}: required`,
+    );
+  }
 });
 
 // Everything else.
@@ -487,11 +609,11 @@ blocked('env and key files as git arguments', [
   'git diff --orderfile=.env',
 ]);
 allowed('near misses on secret names', [
-  'git diff -- .envrc',
-  'git diff -- engine/src/env.ts',
-  'git diff -- docs/keys.md',
-  'git diff -- engine/src/key.ts',
-  'git diff -- pem/readme.md',
+  'git diff -- :/.envrc',
+  'git diff -- :/engine/src/env.ts',
+  'git diff -- :/docs/keys.md',
+  'git diff -- :/engine/src/key.ts',
+  'git diff -- :/pem/readme.md',
 ]);
 
 blocked('npm commands off the list', [

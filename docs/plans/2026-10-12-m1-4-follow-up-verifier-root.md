@@ -174,3 +174,11 @@ Kept current as the build goes.
 **The full sweep** (at `4eb90d9`): 373 mutations, 373 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.7 s (engine), 3.6 s (hooks), 9.2 s (claude-hooks). It took 27 minutes 34 seconds, against about seven before this PR: the 74 new entries run the Claude Code hook tests, about 9 seconds each. `CLAUDE.md` now says about 28 minutes. The commit after it changes docs only.
 
 **Still to do, with Will:** live check 3 (a renamed hook file blocks, once for each hook) and live check 4 (a session started inside `engine/`). Rows B4 and B10 say "not yet exercised" for both until then.
+
+**After the reviewer's Linux check** (aligned with Will on 2026-10-13)
+
+- **The `:/` rule is now a check, not an instruction.** In the hook: after `--` every git path must start with `:/`. Before `--`, an argument that names an existing file or folder in the session's folder (the `cwd` in the hook input) is refused, with a message that shows the `:/` form. The `cwd` is used only to refuse, never to allow. The reviewer reproduced the reason: from `engine/`, `git diff HEAD package.json` quietly means `engine/package.json`, while a missing path before `--` already fails loudly (exit 128). Options and revisions (`main...HEAD`, `HEAD~1`, `origin/main`) pass. Sweep entries C65 to C70.
+- **CI can't go green by skipping.** `ZTAI_REQUIRE_SHELLS=1` on the hook test step in `ci.yml` makes the two missing-root tests fail where no shell is found. A test covers both ways (skip without it, fail with it); sweep entry C71. No test fails if the variable is removed from the workflow.
+- **B4 and `CLAUDE.md` wording:** "older versions don't support it (requires v2.1.295 or later)", which is what the docs say. The earlier text claimed an older version ignores the setting and lets the call through, which nobody tested.
+- **New threat row B11:** Claude changes its own guard files. The ask rules cover the Edit tool only, and in this build some `.claude/` edits were made with a script through the shell. Status Partial. A line under "Never" in `CLAUDE.md`: guard files are changed only through the Edit tool. Every guard-file change after that line was made with the Edit tool.
+- **The round C entries are now C1 to C71,** 81 in all.

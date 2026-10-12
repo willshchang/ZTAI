@@ -21,7 +21,7 @@ From the repo root:
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
 - If a test fails, fix the code, not the test.
-- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only. A hook limits its shell to the test commands and `git status`, `diff` and `log`, and sends the test commands to the repo root, so the verifier runs the root scripts whatever folder the session is in. The hook rewrites the command and approves nothing; the permission rules still decide.
+- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only. A hook limits its shell to the test commands and `git status`, `diff` and `log`, and sends the test commands to the repo root, so the verifier runs the root scripts whatever folder the session is in. Git commands are not sent to the root, so the hook makes the verifier write git paths from the root as `:/path`. The hook rewrites the command and approves nothing; the permission rules still decide.
 
 ## Conventions
 - **Default deny.** Input that can't be read or checked is refused.
@@ -37,6 +37,7 @@ From the repo root:
 - Small PRs, one change each, on a branch off an up-to-date `main`. Will merges.
 
 ## Never
+- Change a guard file (`.claude/`, `.githooks/`, `.github/`, `package.json`) with anything but the Edit tool. The ask rules cover the Edit tool only, so a shell command or a script that writes one of these files skips Will's prompt.
 - Read or edit `.env`, `.env.*` or key files (`*.pem`, `*.key`, `*.pfx`, `*.p12`). Ask Will for a safe view instead (names only, values redacted).
 - Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
@@ -44,7 +45,7 @@ From the repo root:
 
 The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` are the real guard, and they only run in a clone where Will has set `core.hooksPath` to `.githooks`. The path hook covers Edit and Write only.
 
-Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. This needs Claude Code 2.1.295 or later; an older version ignores the setting and lets the call through. If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
+Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. Older versions don't support it (requires v2.1.295 or later). If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

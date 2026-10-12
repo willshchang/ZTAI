@@ -15,7 +15,7 @@
 // The verifier inherits the project's allow rules (git add, commit, switch),
 // so without this hook "read-only" is only an instruction in its prompt.
 
-import { writeSync } from 'node:fs';
+import { existsSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,7 +35,7 @@ const ALLOWED = [
   'npm run typecheck',
   'npm run lint',
   'npm run test* (one script name, no arguments)',
-  'git status, git diff, git log (with plain arguments)',
+  'git status, git diff, git log (with plain arguments, and every path written from the repo root as ":/path")',
 ];
 
 // One command, one line, split on spaces. Every word is made of these
@@ -66,6 +66,24 @@ function gitArgProblem(arg) {
   const parts = lower.split(/[/:=]/);
   if (parts.includes('..')) return 'it has a ".." segment';
   if (parts.some((part) => SECRET_NAME.test(part))) return 'it names an env or key file';
+  return null;
+}
+
+// Git commands are not sent to the repo root, so git reads a plain path
+// from the folder the shell is in. From a subfolder, "git diff HEAD --
+// docs/x.md" prints nothing and reports no error, and "git diff HEAD
+// package.json" quietly means the subfolder's own file. A path that starts
+// with ":/" is read from the repo root in any folder.
+//
+// Returns the reason a git path is refused, or null. The cwd comes from the
+// hook input and is used only to refuse, never to allow.
+function gitPathProblem(arg, afterDashes, cwd) {
+  if (arg.startsWith(':/')) return null;
+  if (afterDashes) return `after "--" a path must start with ":/", which means the repo root in any folder: write ":/${arg}" with the path from the repo root`;
+  // An option is not a path. A revision such as main...HEAD names no file.
+  if (arg.startsWith('-')) return null;
+  if (typeof cwd !== 'string' || cwd === '') return null;
+  if (existsSync(path.resolve(cwd, arg))) return 'it names a file or folder in the session\'s folder, so git would read it from there: write the path from the repo root after "--", starting with ":/"';
   return null;
 }
 
@@ -130,6 +148,15 @@ if (program === 'git' && ['status', 'diff', 'log'].includes(args[0])) {
   for (const arg of args.slice(1)) {
     const problem = gitArgProblem(arg);
     if (problem) block(`blocked, git argument "${arg}" is refused: ${problem}. ${allowedList}`);
+  }
+  let afterDashes = false;
+  for (const arg of args.slice(1)) {
+    if (!afterDashes && arg === '--') {
+      afterDashes = true;
+      continue;
+    }
+    const problem = gitPathProblem(arg, afterDashes, input.cwd);
+    if (problem) block(`blocked, git path "${arg}" is refused: ${problem}.`);
   }
   process.exit(0);
 }
