@@ -6,10 +6,26 @@
 // Default deny: the command must be one of the forms below, written plainly.
 // Anything else is blocked, and so is input that cannot be read.
 //
+// The test commands mean the root scripts, so once one has passed every
+// check it is rewritten to run from the repo root (verifier-rewrite.mjs).
+// The hook approves nothing: it prints updatedInput and no decision, and
+// the permission rules decide the rewritten command. Git commands pass as
+// written.
+//
 // The verifier inherits the project's allow rules (git add, commit, switch),
 // so without this hook "read-only" is only an instruction in its prompt.
 
+import { writeSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { atRoot, rootProblem, toForwardSlashes } from './verifier-rewrite.mjs';
+
 const PREFIX = 'verifier-commands hook:';
+
+// The repo root is the folder that holds .claude/hooks/ and this file. It
+// is never taken from the hook input or the environment.
+const HOOK_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const ALLOWED = [
   'node --test .claude/hooks/protect-paths.test.mjs',
@@ -83,17 +99,31 @@ if (strange !== undefined) {
 const [program, ...args] = words;
 const line = words.join(' ');
 
+// Prints the rewrite of the checked line and lets the call through. Only
+// reached after every check above.
+function runAtRoot() {
+  const root = toForwardSlashes(path.resolve(HOOK_DIR, '..', '..'));
+  const problem = rootProblem(root);
+  if (problem) block(`blocked, the repo root "${root}" cannot be quoted safely: ${problem}.`);
+  const rewritten = atRoot(input.tool_name, root, line);
+  if (rewritten === null) block('blocked, the tool is not Bash or PowerShell, so the command cannot be sent to the repo root.');
+  const updatedInput = { ...input.tool_input, command: rewritten };
+  // Written in one synchronous call, so nothing is lost when the process ends.
+  writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput } }));
+  process.exit(0);
+}
+
 if (program === 'node') {
-  if (line === 'node --test .claude/hooks/protect-paths.test.mjs') process.exit(0);
-  if (line === 'node --test .claude/hooks/verifier-commands.test.mjs') process.exit(0);
-  if (line === 'node --test .claude/hooks/hook-registration.test.mjs') process.exit(0);
+  if (line === 'node --test .claude/hooks/protect-paths.test.mjs') runAtRoot();
+  if (line === 'node --test .claude/hooks/verifier-commands.test.mjs') runAtRoot();
+  if (line === 'node --test .claude/hooks/hook-registration.test.mjs') runAtRoot();
 }
 
 if (program === 'npm') {
-  if (line === 'npm test') process.exit(0);
-  if (line === 'npm run typecheck') process.exit(0);
-  if (line === 'npm run lint') process.exit(0);
-  if (args.length === 2 && args[0] === 'run' && /^test[a-z0-9:_-]*$/.test(args[1])) process.exit(0);
+  if (line === 'npm test') runAtRoot();
+  if (line === 'npm run typecheck') runAtRoot();
+  if (line === 'npm run lint') runAtRoot();
+  if (args.length === 2 && args[0] === 'run' && /^test[a-z0-9:_-]*$/.test(args[1])) runAtRoot();
 }
 
 if (program === 'git' && ['status', 'diff', 'log'].includes(args[0])) {

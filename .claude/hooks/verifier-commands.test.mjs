@@ -6,31 +6,78 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const HOOK = fileURLToPath(new URL('./verifier-commands.mjs', import.meta.url));
+import { atRoot, rootProblem, toForwardSlashes } from './verifier-rewrite.mjs';
 
-function runRaw(stdin) {
-  return spawnSync(process.execPath, [HOOK], { input: stdin, encoding: 'utf8' });
+const HOOKS_DIR = fileURLToPath(new URL('.', import.meta.url));
+const HOOK = path.join(HOOKS_DIR, 'verifier-commands.mjs');
+// The folder the test commands must run in: the one that holds .claude/.
+const ROOT = toForwardSlashes(path.resolve(HOOKS_DIR, '..', '..'));
+
+// Two folders the hook must never take the root from: the cwd in its input
+// and the project folder in its environment.
+const INPUT_CWD = 'C:\\Users\\sample\\repo';
+const ENV = { ...process.env, CLAUDE_PROJECT_DIR: 'C:\\Users\\sample\\elsewhere' };
+
+function runRaw(stdin, hook = HOOK) {
+  return spawnSync(process.execPath, [hook], { input: stdin, encoding: 'utf8', env: ENV });
 }
 
-function run(command, tool = 'Bash') {
+function run(command, tool = 'Bash', more = {}, hook = HOOK) {
   return runRaw(JSON.stringify({
     hook_event_name: 'PreToolUse',
     tool_name: tool,
-    cwd: 'C:\\Users\\sample\\repo',
-    tool_input: { command, description: 'sample' },
-  }));
+    cwd: INPUT_CWD,
+    tool_input: { command, description: 'sample', ...more },
+  }), hook);
 }
 
+// A blocked call prints nothing on stdout: no rewrite and no decision ever
+// comes out of a command that failed a check.
 function assertBlocked(result, label) {
   assert.equal(result.status, 2, `${label}: expected exit 2, got ${result.status}`);
   assert.match(result.stderr, /^verifier-commands hook: blocked/, `${label}: stderr should carry the hook prefix`);
+  assert.equal(result.stdout, '', `${label}: stdout should be empty`);
 }
 
+// Let through as written: exit 0 and no output at all.
 function assertAllowed(result, label) {
   assert.equal(result.status, 0, `${label}: expected exit 0, got ${result.status} (${result.stderr.trim()})`);
   assert.equal(result.stderr, '', `${label}: stderr should be empty`);
+  assert.equal(result.stdout, '', `${label}: stdout should be empty`);
+}
+
+// The rewritten command for a checked line, written out here and not taken
+// from the code under test.
+function expectedCommand(tool, line, root = ROOT) {
+  return tool === 'Bash'
+    ? `cd '${root}' && ${line}`
+    : `Set-Location -LiteralPath '${root}' -ErrorAction Stop; ${line}`;
+}
+
+// Let through with a rewrite and nothing else: the output is exactly the
+// event name and the new input. No permissionDecision, so the hook approves
+// nothing and the permission rules decide.
+function assertRewritten(result, tool, line, label, root = ROOT) {
+  assert.equal(result.status, 0, `${label}: expected exit 0, got ${result.status} (${result.stderr.trim()})`);
+  assert.equal(result.stderr, '', `${label}: stderr should be empty`);
+  const output = JSON.parse(result.stdout);
+  assert.deepEqual(Object.keys(output), ['hookSpecificOutput'], `${label}: top-level keys`);
+  assert.deepEqual(
+    Object.keys(output.hookSpecificOutput).sort(),
+    ['hookEventName', 'updatedInput'],
+    `${label}: hookSpecificOutput keys`,
+  );
+  assert.equal(output.hookSpecificOutput.hookEventName, 'PreToolUse', `${label}: event name`);
+  assert.deepEqual(
+    output.hookSpecificOutput.updatedInput,
+    { command: expectedCommand(tool, line, root), description: 'sample' },
+    `${label}: updatedInput`,
+  );
 }
 
 function blocked(name, commands) {
@@ -51,15 +98,24 @@ function allowed(name, commands) {
   });
 }
 
-// The list.
+function rewritten(name, commands) {
+  test(`sends to the repo root: ${name}`, () => {
+    for (const c of commands) {
+      assertRewritten(run(c, 'Bash'), 'Bash', c, `Bash: ${c}`);
+      assertRewritten(run(c, 'PowerShell'), 'PowerShell', c, `PowerShell: ${c}`);
+    }
+  });
+}
 
-allowed('the path hook test', ['node --test .claude/hooks/protect-paths.test.mjs']);
-allowed('the verifier hook test', ['node --test .claude/hooks/verifier-commands.test.mjs']);
-allowed('the hook registration test', ['node --test .claude/hooks/hook-registration.test.mjs']);
-allowed('npm test', ['npm test']);
-allowed('npm run typecheck', ['npm run typecheck']);
-allowed('npm run lint', ['npm run lint']);
-allowed('npm run test*', ['npm run test', 'npm run test:hooks', 'npm run test-engine', 'npm run test_all']);
+// The list. The test commands are sent to the repo root; git passes as written.
+
+rewritten('the path hook test', ['node --test .claude/hooks/protect-paths.test.mjs']);
+rewritten('the verifier hook test', ['node --test .claude/hooks/verifier-commands.test.mjs']);
+rewritten('the hook registration test', ['node --test .claude/hooks/hook-registration.test.mjs']);
+rewritten('npm test', ['npm test']);
+rewritten('npm run typecheck', ['npm run typecheck']);
+rewritten('npm run lint', ['npm run lint']);
+rewritten('npm run test*', ['npm run test', 'npm run test:hooks', 'npm run test-engine', 'npm run test_all']);
 allowed('git status', ['git status', 'git status --short', 'git status -sb', 'git status --porcelain=v1']);
 allowed('git diff', [
   'git diff',
@@ -79,7 +135,229 @@ allowed('git log', [
   'git log -p -- docs/THREAT_MODEL.md',
   'git log --pretty=oneline --no-merges',
 ]);
-allowed('extra spaces and tabs between words', ['  git   status  ', 'git\tdiff\t--stat', 'npm  test']);
+allowed('extra spaces and tabs between words', ['  git   status  ', 'git\tdiff\t--stat']);
+
+// The rewrite.
+
+test('the rewrite carries the checked words, not the text as it was typed', () => {
+  for (const tool of ['Bash', 'PowerShell']) {
+    assertRewritten(run('npm  test', tool), tool, 'npm test', `${tool}: two spaces`);
+    assertRewritten(run('  npm\trun \t test:hooks  ', tool), tool, 'npm run test:hooks', `${tool}: tabs and edges`);
+    assertRewritten(
+      run('node  --test\t.claude/hooks/protect-paths.test.mjs', tool),
+      tool,
+      'node --test .claude/hooks/protect-paths.test.mjs',
+      `${tool}: node`,
+    );
+  }
+});
+
+test('the rewrite changes the command and no other field', () => {
+  const more = { timeout: 120000, run_in_background: false, extra: { kept: [1, 2] } };
+  for (const tool of ['Bash', 'PowerShell']) {
+    const result = run('npm test', tool, more);
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout).hookSpecificOutput.updatedInput, {
+      command: expectedCommand(tool, 'npm test'),
+      description: 'sample',
+      ...more,
+    });
+  }
+});
+
+test('the hook never prints a decision', () => {
+  const commands = ['npm test', 'npm run lint', 'node --test .claude/hooks/hook-registration.test.mjs', 'git status', 'git add -A'];
+  for (const c of commands) {
+    for (const tool of ['Bash', 'PowerShell']) {
+      const { stdout } = run(c, tool);
+      assert.doesNotMatch(stdout, /permissionDecision|"decision"|"continue"|allow|approve/i, `${tool}: ${c}`);
+    }
+  }
+});
+
+test('the root is the folder that holds .claude, whatever the input and the environment say', () => {
+  assert.equal(existsSync(path.join(ROOT, '.claude', 'hooks', 'verifier-commands.mjs')), true);
+  const { stdout } = run('npm test');
+  assert.equal(stdout.includes(toForwardSlashes(INPUT_CWD)), false, 'the cwd from the input');
+  assert.equal(stdout.includes(toForwardSlashes(ENV.CLAUDE_PROJECT_DIR)), false, 'CLAUDE_PROJECT_DIR');
+  assert.equal(stdout.includes('\\'), false, 'no backslash in the output');
+});
+
+test('a tool that is not Bash or PowerShell gets no rewrite', () => {
+  // Built by hand: run() would turn a missing tool into Bash.
+  const withTool = (tool_name, command) =>
+    runRaw(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input: { command } }));
+  for (const tool of ['bash', 'powershell', 'BASH', 'Shell', 'Edit', '', 42, null, ['Bash']]) {
+    assertBlocked(withTool(tool, 'npm test'), `tool ${JSON.stringify(tool)}`);
+    assertBlocked(withTool(tool, 'node --test .claude/hooks/protect-paths.test.mjs'), `tool ${JSON.stringify(tool)}, node`);
+  }
+  assertBlocked(runRaw(JSON.stringify({ tool_input: { command: 'npm test' } })), 'no tool_name');
+  assertBlocked(runRaw(JSON.stringify({ tool_input: { command: 'npm run test:hooks' } })), 'no tool_name, npm run');
+  // Git needs no rewrite, so the tool name is not read for it.
+  assertAllowed(runRaw(JSON.stringify({ tool_input: { command: 'git status' } })), 'git with no tool_name');
+  assert.equal(atRoot('bash', 'C:/x', 'npm test'), null);
+  assert.equal(atRoot(undefined, 'C:/x', 'npm test'), null);
+});
+
+test('the two forms', () => {
+  assert.equal(atRoot('Bash', 'C:/a b/repo', 'npm test'), "cd 'C:/a b/repo' && npm test");
+  assert.equal(
+    atRoot('PowerShell', 'C:/a b/repo', 'npm test'),
+    "Set-Location -LiteralPath 'C:/a b/repo' -ErrorAction Stop; npm test",
+  );
+});
+
+test('backslashes in a Windows path become forward slashes', () => {
+  assert.equal(toForwardSlashes('C:\\Users\\sample\\repo'), 'C:/Users/sample/repo');
+  assert.equal(toForwardSlashes('C:\\a b\\c\\'), 'C:/a b/c/');
+  assert.equal(toForwardSlashes('/home/sample/repo'), '/home/sample/repo');
+});
+
+// Characters are built from their codes, never typed: a tool that writes
+// this file could turn an escape into the real, hidden character.
+const CURLY_QUOTE = String.fromCharCode(0x2019);
+const CURLY_OPEN_QUOTE = String.fromCharCode(0x2018);
+const E_ACUTE = String.fromCharCode(0xe9);
+const CYRILLIC_A = String.fromCharCode(0x430);
+const NO_BREAK_SPACE = String.fromCharCode(0xa0);
+
+test('a root is refused unless every character is on the short ASCII list', () => {
+  for (const good of ['C:/Users/sample/repo', '/home/sample/repo', 'C:/a b/my_repo-2.0', 'D:/x']) {
+    assert.equal(rootProblem(good), null, good);
+  }
+  const bad = [
+    '',
+    "'",
+    "C:/it's/repo",
+    "'C:/repo",
+    "C:/repo'",
+    `C:/it${CURLY_QUOTE}s/repo`,
+    `${CURLY_QUOTE}C:/repo`,
+    `C:/repo${CURLY_QUOTE}`,
+    `C:/${CURLY_OPEN_QUOTE}repo`,
+    `C:/caf${E_ACUTE}/repo`,
+    `C:/${CYRILLIC_A}/repo`,
+    `C:/a${NO_BREAK_SPACE}b/repo`,
+    'C:/a\tb/repo',
+    'C:/a\nb/repo',
+    'C:/repo\n',
+    '\nC:/repo',
+    'C:/$HOME/repo',
+    'C:/a;b',
+    'C:/a&b',
+    'C:/a|b',
+    'C:/a`b',
+    'C:/a"b',
+    'C:/a(b)',
+    'C:\\Users\\sample\\repo',
+    'C:/a*b',
+    'C:/a%b',
+    'C:/a#b',
+    'C:/a,b',
+    'C:/a=b',
+    'C:/a~b',
+  ];
+  for (const root of bad) {
+    assert.match(rootProblem(root) ?? '', /character outside ASCII/, JSON.stringify(root));
+  }
+  for (const root of [undefined, null, 42, ['C:/repo']]) {
+    assert.match(rootProblem(root) ?? '', /not text/, String(root));
+  }
+});
+
+// A copy of the hook under a folder with the given name, so the hook's own
+// place decides the root. Returns the copy's path and the root it should use.
+function hookCopyUnder(base, folderName) {
+  const root = path.join(base, folderName);
+  const hooks = path.join(root, '.claude', 'hooks');
+  mkdirSync(hooks, { recursive: true });
+  for (const file of ['verifier-commands.mjs', 'verifier-rewrite.mjs']) {
+    copyFileSync(path.join(HOOKS_DIR, file), path.join(hooks, file));
+  }
+  return { hook: path.join(hooks, 'verifier-commands.mjs'), root: toForwardSlashes(root) };
+}
+
+test('the root follows the hook file, and a root that cannot be quoted is blocked', () => {
+  const base = mkdtempSync(path.join(tmpdir(), 'ztai-hook-'));
+  try {
+    assert.equal(rootProblem(toForwardSlashes(base)), null, 'the temp folder itself should be a plain path');
+
+    const plain = hookCopyUnder(base, 'a folder with spaces');
+    for (const tool of ['Bash', 'PowerShell']) {
+      assertRewritten(run('npm test', tool, {}, plain.hook), tool, 'npm test', `${tool}: spaces`, plain.root);
+    }
+
+    const names = ["it's", 'a$HOME', 'a;b', 'a&b', `it${CURLY_QUOTE}s`, `caf${E_ACUTE}`];
+    for (const name of names) {
+      const { hook } = hookCopyUnder(base, name);
+      for (const tool of ['Bash', 'PowerShell']) {
+        const result = run('npm test', tool, {}, hook);
+        assertBlocked(result, `${tool}: folder ${JSON.stringify(name)}`);
+        assert.match(result.stderr, /cannot be quoted safely/);
+      }
+      // A git command needs no root, so it still passes there.
+      assertAllowed(run('git status', 'Bash', {}, hook), `git under ${JSON.stringify(name)}`);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// A root that does not exist must stop the line, in a real shell. The line
+// here is a harmless marker; if the marker prints, the line ran.
+const MARKER = 'ZTAI_MARKER_RAN';
+
+// The first shell on the list that runs the form from a folder that exists.
+// That run is also the control: it shows the marker is seen when the line
+// does run.
+function workingShell(tool, candidates, realRoot) {
+  for (const [program, ...args] of candidates) {
+    const result = spawnSync(program, [...args, atRoot(tool, realRoot, `echo ${MARKER}`)], { encoding: 'utf8' });
+    if (result.status === 0 && result.stdout.includes(MARKER)) return [program, ...args];
+  }
+  return undefined;
+}
+
+function missingRootStopsTheLine(t, tool, candidates) {
+  const base = mkdtempSync(path.join(tmpdir(), 'ztai-root-'));
+  try {
+    const realRoot = toForwardSlashes(base);
+    const shell = workingShell(tool, candidates, realRoot);
+    if (shell === undefined) {
+      t.skip(`no ${tool} shell here that runs the form from a real folder`);
+      return;
+    }
+    const [program, ...args] = shell;
+    const missing = `${realRoot}/no-such-folder`;
+    assert.equal(existsSync(missing), false);
+    const result = spawnSync(program, [...args, atRoot(tool, missing, `echo ${MARKER}`)], { encoding: 'utf8' });
+    assert.equal(result.stdout.includes(MARKER), false, `the line ran after a failed change of folder: ${result.stdout}`);
+    assert.notEqual(result.status, 0, 'the shell should report the failure');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+// On Windows, Git's bash comes first: the bash in System32 is WSL, which
+// does not know a C:/ path.
+const BASH_CANDIDATES = [
+  ...(process.platform === 'win32' && process.env.ProgramFiles
+    ? [[path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe'), '-c']]
+    : []),
+  ['bash', '-c'],
+];
+const POWERSHELL_CANDIDATES = [
+  ['powershell', '-NoProfile', '-NonInteractive', '-Command'],
+  ['pwsh', '-NoProfile', '-NonInteractive', '-Command'],
+];
+
+test('Bash: a root that does not exist stops the line', (t) => {
+  missingRootStopsTheLine(t, 'Bash', BASH_CANDIDATES);
+});
+
+test('PowerShell: a root that does not exist stops the line', (t) => {
+  missingRootStopsTheLine(t, 'PowerShell', POWERSHELL_CANDIDATES);
+});
 
 // Everything else.
 
