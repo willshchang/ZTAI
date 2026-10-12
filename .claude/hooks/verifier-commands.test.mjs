@@ -239,13 +239,35 @@ test('a git path before -- that exists in the session\'s folder is refused', () 
     }
 
     // The folder is used only to refuse. With none given, or one that is not
-    // text, nothing can be looked up and the command is judged without it.
+    // text, nothing can be looked up.
     // Built by hand: inFolder() would turn a missing cwd into the folder.
     const withCwd = (cwd, command) =>
       runRaw(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command } }));
-    for (const cwd of [undefined, '', 42, null, [session]]) {
-      assertAllowed(withCwd(cwd, 'git diff HEAD package.json'), `cwd ${JSON.stringify(cwd)}`);
-      assertBlocked(withCwd(cwd, 'git diff HEAD -- package.json'), `cwd ${JSON.stringify(cwd)}, after --`);
+    for (const cwd of [undefined, '', 42, null, [session], { path: session }, true]) {
+      const label = `cwd ${JSON.stringify(cwd)}`;
+      // Default deny: with no folder to look in, nothing before "--" can be
+      // checked, so every argument there that is not an option is refused,
+      // a revision too.
+      for (const c of [
+        'git diff HEAD package.json',
+        'git diff HEAD only-here.txt',
+        'git diff HEAD missing.txt',
+        'git diff main...HEAD',
+        'git diff HEAD~1',
+        'git log main..HEAD --oneline',
+        'git status src',
+        'git diff HEAD -- :/package.json',
+      ]) {
+        const result = withCwd(cwd, c);
+        assertBlocked(result, `${label}: ${c}`);
+        assert.match(result.stderr, /has no session folder \(cwd\)/, `${label}: ${c}`);
+      }
+      assertBlocked(withCwd(cwd, 'git diff -- package.json'), `${label}, after --`);
+      // What needs no lookup still passes: no arguments, options, and paths
+      // written from the repo root.
+      for (const c of ['git status', 'git diff', 'git diff --stat', 'git log -5 --oneline', 'git diff -- :/package.json', 'git diff :/package.json']) {
+        assertAllowed(withCwd(cwd, c), `${label}: ${c}`);
+      }
     }
   } finally {
     rmSync(base, { recursive: true, force: true });

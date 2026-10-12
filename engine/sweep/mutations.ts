@@ -2804,6 +2804,22 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "    if (problem === undefined) block(`blocked, git path",
     suite: "claude-hooks",
   },
+  {
+    id: "C72",
+    file: ".claude/hooks/verifier-commands.mjs",
+    what: "verifier hook: with no session folder in the input, a git name before -- is let through",
+    find: "  if (typeof cwd !== 'string' || cwd === '') return 'the hook input has no session folder (cwd)",
+    replace: "  if (typeof cwd !== 'string' || cwd === '') return null; if (cwd === null) return 'the hook input has no session folder (cwd)",
+    suite: "claude-hooks",
+  },
+  {
+    id: "C73",
+    file: ".claude/hooks/verifier-commands.mjs",
+    what: "verifier hook: a session folder that is not text is used as it is",
+    find: "  if (typeof cwd !== 'string' || cwd === '') return 'the hook input has no session folder (cwd)",
+    replace: "  if (cwd === undefined || cwd === '') return 'the hook input has no session folder (cwd)",
+    suite: "claude-hooks",
+  },
   // The two tests that run the rewrite in a real shell must fail, not skip,
   // where shells are required (CI).
   {

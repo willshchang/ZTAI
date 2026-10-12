@@ -182,3 +182,8 @@ Kept current as the build goes.
 - **B4 and `CLAUDE.md` wording:** "older versions don't support it (requires v2.1.295 or later)", which is what the docs say. The earlier text claimed an older version ignores the setting and lets the call through, which nobody tested.
 - **New threat row B11:** Claude changes its own guard files. The ask rules cover the Edit tool only, and in this build some `.claude/` edits were made with a script through the shell. Status Partial. A line under "Never" in `CLAUDE.md`: guard files are changed only through the Edit tool. Every guard-file change after that line was made with the Edit tool.
 - **The round C entries are now C1 to C71,** 81 in all.
+
+**After the reviewer's read of `ad7ccf0`** (one Important finding)
+
+- **Important, fixed: a missing `cwd` let a name through.** With `cwd` missing or not text, the hook looked nothing up and refused nothing before `--`, so `git diff HEAD package.json` passed. That broke "Default deny: input that can't be read or checked is refused". Now, with no usable `cwd`, every argument before `--` that is not an option and does not start with `:/` is refused, a revision such as `main...HEAD` too. `git status`, `git diff --stat` and `git diff -- :/x` still pass, since they need no lookup. The test that expected a pass now expects a block. Sweep entries C72 and C73; the round is C1 to C73, 83 entries.
+- **The reviewer's other questions were answered "fine as built":** a deleted file's name before `--` fails loudly in git (exit 128, tested by the reviewer on Linux); a branch that shares a name with a folder is refused; the lookup follows the file system's case rule.

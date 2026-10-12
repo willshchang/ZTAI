@@ -76,13 +76,16 @@ function gitArgProblem(arg) {
 // with ":/" is read from the repo root in any folder.
 //
 // Returns the reason a git path is refused, or null. The cwd comes from the
-// hook input and is used only to refuse, never to allow.
+// hook input and is used only to refuse, never to allow. If it is missing
+// or not text, every argument before "--" that is not an option is refused,
+// a revision too.
 function gitPathProblem(arg, afterDashes, cwd) {
   if (arg.startsWith(':/')) return null;
   if (afterDashes) return `after "--" a path must start with ":/", which means the repo root in any folder: write ":/${arg}" with the path from the repo root`;
   // An option is not a path. A revision such as main...HEAD names no file.
   if (arg.startsWith('-')) return null;
-  if (typeof cwd !== 'string' || cwd === '') return null;
+  // Default deny: with no folder to look in, the name can't be checked.
+  if (typeof cwd !== 'string' || cwd === '') return 'the hook input has no session folder (cwd), so it cannot be checked whether this names a file there: write a path after "--", starting with ":/"';
   if (existsSync(path.resolve(cwd, arg))) return 'it names a file or folder in the session\'s folder, so git would read it from there: write the path from the repo root after "--", starting with ":/"';
   return null;
 }
