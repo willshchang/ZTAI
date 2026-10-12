@@ -147,6 +147,10 @@ allowed('git diff', [
   'git diff -U0 --name-only',
   'git diff --exit-code',
   'git diff --text',
+  // A path that starts with :/ is read from the repo root, whatever folder
+  // the shell is in. The verifier is told to write its paths this way.
+  'git diff main...HEAD -- :/engine/src/index.ts',
+  'git diff main...HEAD -- :/docs/THREAT_MODEL.md :/.claude/settings.json',
 ]);
 allowed('git log', [
   'git log',
@@ -190,7 +194,9 @@ test('the hook never prints a decision', () => {
   for (const c of commands) {
     for (const tool of ['Bash', 'PowerShell']) {
       const { stdout } = run(c, tool);
-      assert.doesNotMatch(stdout, /permissionDecision|"decision"|"continue"|allow|approve/i, `${tool}: ${c}`);
+      // Key names only: the output also holds the repo's path, which may
+      // contain any word.
+      assert.doesNotMatch(stdout, /permissionDecision|"[^"]*decision[^"]*":|"continue":/i, `${tool}: ${c}`);
     }
   }
 });
@@ -454,6 +460,8 @@ blocked('git diff as a file reader', [
   'git diff ../other/notes.md README.md',
   'git diff engine/../../other/x README.md',
   'git diff -- ..',
+  'git diff -- :/../other/notes.md',
+  'git diff -- :/engine/../../other/x',
   'git diff ~/notes.md README.md',
   'git log -- /etc/passwd',
 ]);
@@ -465,6 +473,9 @@ blocked('env and key files as git arguments', [
   'git diff -- apps/req/.env.production',
   'git log -p -- .env',
   'git diff HEAD:.env',
+  'git diff -- :/.env',
+  'git diff main...HEAD -- :/engine/.env.local',
+  'git log -p -- :/certs/server.pem',
   'git diff HEAD:engine/.env.local',
   'git diff -- .ENV',
   'git diff -- certs/server.pem',

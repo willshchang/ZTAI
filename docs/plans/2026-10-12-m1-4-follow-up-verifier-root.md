@@ -155,4 +155,18 @@ Kept current as the build goes.
 - **`suiteOf(file)` in `judge.ts`** names the suite that covers a file, used by the entries test, so the rule is written once.
 - **A first sweep of the 74 entries and J1** (at `9499bff`): 75 caught by a fixed test, 0 stale, 0 slow. Baseline 9.5 s for the `claude-hooks` tests.
 - **The frontmatter reader in the registration test** now reads a key with a capital letter (`onFailure`) and a whole number as a number, so the timeout can be compared.
+- **Ids C36 to C39 are not used.** The existing checks start at C40, to leave room after the fail closed group.
+- **A git command does not read the tool name.** The design says anything but Bash or PowerShell is blocked; that holds for the commands that are rewritten, where the tool name picks the form. A git command passes as written whatever the tool name is. The hook is registered on Bash and PowerShell only.
 - **Two reference rows in the threat model** for the PowerShell pages, and two for the Claude Code pages on `onFailure` and `updatedInput`.
+
+**After the verifier run** (one read-only subagent, at `6a8fe4a`, with the session's shell in `engine/`; one Important finding, three nits)
+
+- **Live check 1 passed.** `npm run typecheck`, `npm run lint` and `npm test` through Bash, and `npm run test:hooks` and `node --test .claude/hooks/hook-registration.test.mjs` through PowerShell, all ran from the root: the output starts with `> ztai@0.0.0`, `npm test` reported 471 tests, `test:hooks` (a script only the root has) reported 111, and the `node --test` path resolves only from the root. `git add -A` was blocked with the hook's message. Claude Code 2.1.296.
+- **The PowerShell prompt question is not settled.** No command came back denied or waiting, but the verifier can't see prompts and the session's permission mode was not recorded. No allow rule was added.
+- **Important, fixed: the shell does not stay at the root.** The plan (and Will's fifth point) said that after a rewrite the verifier's shell stays at the root and its later git commands give the same result from there. In the live run it did not: after six rewritten commands, `git diff main...HEAD --stat --relative` listed only the engine's files, so the shell was in `engine/` again. A subagent's shell goes back to the session's folder between calls. The consequence is real: from `engine/`, `git diff main...HEAD -- docs/THREAT_MODEL.md` printed nothing and exited 0.
+  - `verifier.md` no longer says the shell is at the root. It tells the verifier to start every git path with `:/`, which git reads from the repo root in any folder, and not to take an empty diff for a result.
+  - Tests: `:/` paths pass the hook, and `:/.env`, `:/certs/server.pem` and `:/../x` are still refused.
+  - Row B10 says what was seen, and that the `:/` rule is an instruction with no check behind it.
+  - "Git commands from a subfolder (they work there)" under "Not in this PR" was wrong for a path given from the root. Making the hook enforce it is left as a decision for Will: it could refuse a git path that does not start with `:/`.
+- **Nit, fixed:** the test that the hook never prints a decision matched the words "allow" and "approve" anywhere in the output, which holds the repo's path. It now matches key names.
+- **Nits, noted above:** the unused ids, and the tool name on git commands.
