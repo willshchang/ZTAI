@@ -16,16 +16,16 @@ From the repo root:
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
 - `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy of the engine under `.sweep/` (gitignored) and checks that a test fails. About seven minutes. It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks (`.githooks/`) and the Claude Code hooks (`.claude/`). About 20 minutes. It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
 - If a test fails, fix the code, not the test.
-- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only. A hook limits its shell to the test commands and `git status`, `diff` and `log`.
+- For a larger change, run the `verifier` subagent. It checks the change against its plan and reports only. A hook limits its shell to the test commands and `git status`, `diff` and `log`, and sends the test commands to the repo root, so the verifier runs the root scripts whatever folder the session is in. The hook rewrites the command and approves nothing; the permission rules still decide.
 
 ## Conventions
 - **Default deny.** Input that can't be read or checked is refused.
-- **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails. For the engine the sweep is a list, `engine/sweep/mutations.ts`: a new control adds its entries there in the same PR, and only a mutation caught by a fixed test counts (one that only a property test catches needs a fixed test).
+- **Mutation testing is the standard.** Every safety control gets a sweep: break it on purpose and confirm a test fails. The sweep is a list, `engine/sweep/mutations.ts`, for the engine and for both kinds of hooks: a new control adds its entries there in the same PR, and only a mutation caught by a fixed test counts (one that only a property test catches needs a fixed test).
 - **Lightweight.** Few runtime dependencies, and each new one needs a stated reason in its PR. Policy stays in-memory and synchronous: no network or disk inside a decision. Safety checks run at test time rather than run time wherever possible. Measure before optimizing (timing arrives with tracing). Order of priority: security first, then correctness, then lightweight. Lightweight is a tie-breaker and never removes a security control.
 - **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
 - **Big decisions get an ADR** in `docs/adr/`.
@@ -43,6 +43,8 @@ From the repo root:
 - Commit secrets, keys, tokens or webhook URLs.
 
 The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` are the real guard, and they only run in a clone where Will has set `core.hooksPath` to `.githooks`. The path hook covers Edit and Write only.
+
+Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. This needs Claude Code 2.1.295 or later; an older version ignores the setting and lets the call through. If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

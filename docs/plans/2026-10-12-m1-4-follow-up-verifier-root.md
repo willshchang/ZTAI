@@ -104,7 +104,7 @@ Not in: entries for the checks inside `protect-paths.mjs`. The suite is ready fo
 - `docs/THREAT_MODEL.md`, row B10:
   - the hook rewrites the test commands to run from the repo root and never approves; the permission rules still decide;
   - a hook that can't start, crashes, times out or prints invalid output blocks, from Claude Code 2.1.295;
-  - whether `-ErrorAction Stop` stops the rest of the line depends on context ([about_Error_Handling](https://learn.microsoft.com/en-us/powershell/scripting/learn/deep-dives/everything-about-exceptions)); the missing-root test proves it for `powershell -Command` only, and if it ever failed inside Claude Code's tool the line runs where it is, which is today's behaviour;
+  - whether `-ErrorAction Stop` stops the rest of the line depends on context ([about_Error_Handling](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_error_handling)); the missing-root test proves it for `powershell -Command` only, and if it ever failed inside Claude Code's tool the line runs where it is, which is today's behaviour;
   - the side effect: after a rewrite the verifier's shell stays at the root, and its later git commands give the same result from there;
   - what the live checks showed, with the version.
 - Row B4: `onFailure`, and that a timeout, or `node` missing from `PATH`, now blocks an edit.
@@ -148,3 +148,11 @@ Sweep entries for the checks inside `protect-paths.mjs`. Git commands from a sub
 Kept current as the build goes.
 
 - **The baseline on `main` (`80bdc17`) was green:** `npm ci` (0 vulnerabilities), typecheck and lint clean, 470 engine tests, 98 hook tests.
+- **The PR is #13.** The plan commit was made before the number existed, so its subject has no number.
+- **The rewrite lives in its own file, `.claude/hooks/verifier-rewrite.mjs`:** the root check, the backslash conversion and the two forms. The hook imports it, so the tests can call each piece. If the file is missing the hook can't start, and `onFailure` blocks.
+- **The long lists in the verifier hook test start their hooks side by side.** One at a time they took 25 seconds on this machine, which the sweep pays once per entry; side by side they take about 8. The checks are the same.
+- **74 entries in round C, C1 to C64,** more than the plan's table: one "passes without a rewrite" entry and one "only has to be the start of the command" entry per allowed line, and one more for the registration test (one copy of a registration that fails closed is enough). Existing entry J1 follows a changed line in `judge.ts`.
+- **`suiteOf(file)` in `judge.ts`** names the suite that covers a file, used by the entries test, so the rule is written once.
+- **A first sweep of the 74 entries and J1** (at `9499bff`): 75 caught by a fixed test, 0 stale, 0 slow. Baseline 9.5 s for the `claude-hooks` tests.
+- **The frontmatter reader in the registration test** now reads a key with a capital letter (`onFailure`) and a whole number as a number, so the timeout can be compared.
+- **Two reference rows in the threat model** for the PowerShell pages, and two for the Claude Code pages on `onFailure` and `updatedInput`.
