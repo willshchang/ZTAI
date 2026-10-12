@@ -47,6 +47,8 @@ The permission rules in `.claude/settings.json` match the command text and are n
 
 Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. Older versions don't support it (requires v2.1.295 or later). If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
 
+Open Claude Code at the repo root, never in a subfolder such as `engine/`. A session opened in a subfolder does not load `.claude/settings.json`, so the path hook and the permission rules are absent there (seen on 2026-10-13: a lock file was written with no block). The verifier fails closed in such a session; nothing else does.
+
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.
 - Three passes, each finding tagged with its pass: **Bugs** (logic, edge cases, regressions), **Security** (secrets, injection, missing checks, least privilege), **Plan** (does the change match its plan in `docs/plans/`).

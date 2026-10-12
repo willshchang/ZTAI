@@ -187,3 +187,18 @@ Kept current as the build goes.
 
 - **Important, fixed: a missing `cwd` let a name through.** With `cwd` missing or not text, the hook looked nothing up and refused nothing before `--`, so `git diff HEAD package.json` passed. That broke "Default deny: input that can't be read or checked is refused". Now, with no usable `cwd`, every argument before `--` that is not an option and does not start with `:/` is refused, a revision such as `main...HEAD` too. `git status`, `git diff --stat` and `git diff -- :/x` still pass, since they need no lookup. The test that expected a pass now expects a block. Sweep entries C72 and C73; the round is C1 to C73, 83 entries.
 - **The reviewer's other questions were answered "fine as built":** a deleted file's name before `--` fails loudly in git (exit 128, tested by the reviewer on Linux); a branch that shares a name with a folder is refused; the lookup follows the file system's case rule.
+
+**The live checks** (2026-10-13, Claude Code 2.1.296 on Windows, the session switched from auto to the default permission mode by Will first)
+
+- **Live check 3, a renamed hook file blocks: passed, for both hooks.**
+  - `verifier-commands.mjs` renamed: the verifier's `git status` was refused on Bash and on PowerShell with `PreToolUse:Bash hook error: [node ${CLAUDE_PROJECT_DIR}/.claude/hooks/verifier-commands.mjs]: failed; blocking because onFailure is "block"`, then node's "Cannot find module". So `onFailure` is honoured in a subagent's frontmatter, which the docs did not say.
+  - `protect-paths.mjs` renamed: a Write of a throwaway file in the scratchpad was refused with the same message for `PreToolUse:Write`. The file was not created.
+  - Each file was renamed back and `git status` was clean after each.
+- **Live check 2, the PowerShell prompt: it prompts.** In the default mode the verifier's `npm run typecheck` through PowerShell showed Will a prompt for `Set-Location -LiteralPath 'c:/Users/iwill/Dev/ZTAI' -ErrorAction Stop; npm run typecheck`. Through Bash the same command ran with no prompt and printed `> ztai@0.0.0 typecheck`. So the rewrite reaches the permission rules in both shells, and only the Bash form is covered by the existing allow rules. No allow rule was added.
+- **The git path check, live:** the verifier's `git diff main...HEAD --stat -- docs/THREAT_MODEL.md` was blocked with the hook's message, which names `:/docs/THREAT_MODEL.md`.
+- **Live check 4, a session opened in `engine/`: one half passed, one half found a gap.**
+  - The verifier: found in that session, and its `git status` was refused with `failed; blocking because onFailure is "block"`. `${CLAUDE_PROJECT_DIR}` was `engine`, so the hook's path was `engine\.claude\hooks\verifier-commands.mjs`, which does not exist. It fails closed, as the plan required.
+  - Edits: **not guarded.** A Write of `engine/yarn.lock` went through with no block and no `onFailure` message. That session did not load the root's `.claude/settings.json`, so `protect-paths` was never registered. `onFailure` can only catch a hook that is registered and then fails. The plan said such a session "must be blocked, not run unguarded"; for edits it is not. The gap is older than this PR.
+  - Recorded in row B4 and in `CLAUDE.md` (open Claude Code at the repo root). Not tested: whether the deny and ask rules are absent there too. Likely, since they are in the same file.
+  - Both test files (`engine/live-check-4.txt`, `engine/yarn.lock`) were deleted; `git status` clean.
+  - The settings docs (https://code.claude.com/docs/en/settings) have no plain statement of where `.claude/settings.json` is looked up for a session opened in a subfolder, so this rests on what was seen.
