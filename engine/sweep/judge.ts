@@ -9,10 +9,34 @@ export const EXTRA_FILES: readonly string[] = [
   '.githooks/pre-commit',
   '.githooks/pre-push',
   '.githooks/git-hooks.test.mjs',
+  '.claude/hooks/protect-paths.mjs',
+  '.claude/hooks/protect-paths.test.mjs',
+  '.claude/hooks/verifier-commands.mjs',
+  '.claude/hooks/verifier-rewrite.mjs',
+  '.claude/hooks/verifier-commands.test.mjs',
+  '.claude/hooks/hook-registration.test.mjs',
+  '.claude/settings.json',
+  '.claude/agents/verifier.md',
 ];
 
-// Which tests a mutation is checked against.
-export type Suite = 'engine' | 'hooks';
+// Which tests a mutation is checked against: the engine's, the git hooks'
+// (.githooks/), or the Claude Code hooks' (.claude/).
+export type Suite = 'engine' | 'hooks' | 'claude-hooks';
+
+// The test files of each suite that is not the engine.
+const GIT_HOOK_TESTS = ['.githooks/git-hooks.test.mjs'];
+const CLAUDE_HOOK_TESTS = [
+  '.claude/hooks/protect-paths.test.mjs',
+  '.claude/hooks/verifier-commands.test.mjs',
+  '.claude/hooks/hook-registration.test.mjs',
+];
+
+// The suite whose tests cover a file.
+export function suiteOf(file: string): Suite {
+  if (file.startsWith('.githooks/')) return 'hooks';
+  if (file.startsWith('.claude/')) return 'claude-hooks';
+  return 'engine';
+}
 
 // An entry may only touch the engine or one of the named extra files.
 export function isSweepable(file: string): boolean {
@@ -26,8 +50,9 @@ export function isSweepable(file: string): boolean {
 // "property tests only".
 // https://nodejs.org/api/test.html#test-reporters
 export function testArgs(suite: Suite): string[] {
-  const files = suite === 'engine' ? 'test/**/*.test.ts' : '.githooks/git-hooks.test.mjs';
-  return ['--test', '--test-reporter=spec', files];
+  const files =
+    suite === 'engine' ? ['test/**/*.test.ts'] : suite === 'hooks' ? GIT_HOOK_TESTS : CLAUDE_HOOK_TESTS;
+  return ['--test', '--test-reporter=spec', ...files];
 }
 
 // The folder a suite runs in, relative to the working copy.

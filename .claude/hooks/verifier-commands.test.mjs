@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,13 +27,39 @@ function runRaw(stdin, hook = HOOK) {
   return spawnSync(process.execPath, [hook], { input: stdin, encoding: 'utf8', env: ENV });
 }
 
-function run(command, tool = 'Bash', more = {}, hook = HOOK) {
-  return runRaw(JSON.stringify({
+function hookInput(command, tool, more = {}) {
+  return JSON.stringify({
     hook_event_name: 'PreToolUse',
     tool_name: tool,
     cwd: INPUT_CWD,
     tool_input: { command, description: 'sample', ...more },
-  }), hook);
+  });
+}
+
+function run(command, tool = 'Bash', more = {}, hook = HOOK) {
+  return runRaw(hookInput(command, tool, more), hook);
+}
+
+// The same run without waiting for it, so the long lists below start their
+// hooks side by side. One hook at a time, they take most of a minute.
+function runLater(command, tool) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [HOOK], { env: ENV });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.stdin.end(hookInput(command, tool));
+  });
+}
+
+// Runs every command on both tools and hands each result to the check.
+function onBothTools(commands, check) {
+  return Promise.all(commands.flatMap((c) => ['Bash', 'PowerShell'].map(async (tool) => {
+    check(await runLater(c, tool), tool, c);
+  })));
 }
 
 // A blocked call prints nothing on stdout: no rewrite and no decision ever
@@ -81,29 +107,23 @@ function assertRewritten(result, tool, line, label, root = ROOT) {
 }
 
 function blocked(name, commands) {
-  test(`blocks: ${name}`, () => {
-    for (const c of commands) {
-      assertBlocked(run(c, 'Bash'), `Bash: ${c}`);
-      assertBlocked(run(c, 'PowerShell'), `PowerShell: ${c}`);
-    }
+  test(`blocks: ${name}`, async () => {
+    assert.ok(commands.length > 0);
+    await onBothTools(commands, (result, tool, c) => assertBlocked(result, `${tool}: ${c}`));
   });
 }
 
 function allowed(name, commands) {
-  test(`allows: ${name}`, () => {
-    for (const c of commands) {
-      assertAllowed(run(c, 'Bash'), `Bash: ${c}`);
-      assertAllowed(run(c, 'PowerShell'), `PowerShell: ${c}`);
-    }
+  test(`allows: ${name}`, async () => {
+    assert.ok(commands.length > 0);
+    await onBothTools(commands, (result, tool, c) => assertAllowed(result, `${tool}: ${c}`));
   });
 }
 
 function rewritten(name, commands) {
-  test(`sends to the repo root: ${name}`, () => {
-    for (const c of commands) {
-      assertRewritten(run(c, 'Bash'), 'Bash', c, `Bash: ${c}`);
-      assertRewritten(run(c, 'PowerShell'), 'PowerShell', c, `PowerShell: ${c}`);
-    }
+  test(`sends to the repo root: ${name}`, async () => {
+    assert.ok(commands.length > 0);
+    await onBothTools(commands, (result, tool, c) => assertRewritten(result, tool, c, `${tool}: ${c}`));
   });
 }
 
