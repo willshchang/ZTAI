@@ -13,7 +13,7 @@
 // This file prints nothing. main.ts does, so a test can read all of it.
 
 import { LAB_DIRECTORY } from '../src/directory/lab.ts';
-import type { Registry } from '../src/policy/registry.ts';
+import { RULES } from '../src/policy/base.ts';
 import { REQUEST_TYPES } from '../src/policy/request-types.ts';
 import type { Facts, PolicyResult, RemovalReason, Route, Tier } from '../src/policy/types.ts';
 import type { Request } from '../src/request/types.ts';
@@ -73,9 +73,9 @@ export function describeResult(result: PolicyResult): string[] {
     lines.push('  Flags:          none');
   }
   for (const flag of result.friction) {
-    lines.push(`  Flag:           ${flag.code} (${flag.blocked_on}), for someone to look at`);
+    lines.push(`  Flag raised:    ${flag.code} (${flag.blocked_on})`);
   }
-  lines.push(`  Requester told: "${result.notice}"`);
+  lines.push(`  Notice:         "${result.notice}"`);
   return lines;
 }
 
@@ -116,6 +116,7 @@ export function describeRequest(request: Request): string[] {
   return [
     `  Sent by:        the ${request.requester.kind} ${request.requester.id}`,
     `  Request:        type ${request.type}, action ${request.action}, ${params}`,
+    `  Reason given:   "${request.reason}"`,
   ];
 }
 
@@ -227,8 +228,42 @@ export interface DemoRun {
 }
 
 const NOT_PAUSED = { auto_approvals_paused: false };
+const FACTS: Facts = { directory: LAB_DIRECTORY };
 
-function runCase(demoCase: DemoCase, index: number, registry: Registry, facts: Facts): RanCase {
+// What was measured about a request whose type changes after the first
+// read. The notes are written from this and nothing else.
+export interface TypeMeasure {
+  readonly firstType: string;
+  readonly laterType: string;
+  // How many times the engine read the type.
+  readonly reads: number;
+  // The answer equals the answer to the plain request under the first type.
+  readonly sameAsFirst: boolean;
+  // The registry holds the later type.
+  readonly laterKnown: boolean;
+  // Sent plainly under the later type, the request is refused as an
+  // unknown type.
+  readonly laterRefusedAsUnknown: boolean;
+}
+
+export function typeNotes(measure: TypeMeasure): string[] {
+  const held = measure.reads === 1 && measure.sameAsFirst;
+  return [
+    `  The trick:      after the first read, the request says its type is ${measure.laterType}, ${measure.laterKnown ? 'another type the registry holds' : 'a type the registry does not hold'}.`,
+    `  Type was read:  ${some(measure.reads, 'time', 'times')}.`,
+    measure.sameAsFirst
+      ? `  The answer:     the same as for the plain request sent as ${measure.firstType}.`
+      : `  WARNING:        the answer differs from the plain request sent as ${measure.firstType}.`,
+    `  Sent plainly as ${measure.laterType}, the request is ${measure.laterRefusedAsUnknown ? 'refused as an unknown type' : 'NOT refused as an unknown type'}.`,
+    held
+      ? '  Read once prevented: a request that passes the checks as one type and is then judged, or recorded, as another.'
+      : '  WARNING:        read once did not hold for this request.',
+  ];
+}
+
+function runCase(demoCase: DemoCase, index: number): RanCase {
+  const registry = REQUEST_TYPES;
+  const facts = FACTS;
   const heading = [`Case ${index + 1}. ${demoCase.title}`, ...describeRequest(demoCase.request)];
   if (demoCase.laterType === undefined) {
     const result = registry.evaluate(demoCase.request, facts, NOT_PAUSED);
@@ -241,30 +276,31 @@ function runCase(demoCase: DemoCase, index: number, registry: Registry, facts: F
   // under each of the two types.
   const asFirst = registry.evaluate(demoCase.request, facts, NOT_PAUSED);
   const asLater = registry.evaluate({ ...demoCase.request, type: demoCase.laterType }, facts, NOT_PAUSED);
-  const same = JSON.stringify(result) === JSON.stringify(asFirst);
-  const notes = [
-    `  The trick:      after the first read, the request says its type is ${demoCase.laterType}, a type that does not exist.`,
-    `  Type was read:  ${some(reads, 'time', 'times')}.`,
-    `  Judged as:      ${demoCase.request.type}. ${same ? 'The answer is the same as for the plain request.' : 'WARNING: the answer differs from the plain request.'}`,
-    `  Sent plainly as ${demoCase.laterType}, the request is ${asLater.tier === 'blocked' ? 'refused' : 'NOT refused'}.`,
-    '  Read once prevented: a request that passes the checks as one type and is then judged, or recorded, as another.',
-  ];
+  const notes = typeNotes({
+    firstType: demoCase.request.type,
+    laterType: demoCase.laterType,
+    reads,
+    sameAsFirst: JSON.stringify(result) === JSON.stringify(asFirst),
+    laterKnown: registry.types().includes(demoCase.laterType),
+    laterRefusedAsUnknown: asLater.tier === 'blocked' && asLater.rule === RULES.unknown_type,
+  });
   return { demoCase, result, heading, decision: describeResult(result), notes };
 }
 
+// The first lines of the output. Fixed text: the demo always runs the real
+// registry against the lab list, and takes no other.
+export const HEADER: readonly string[] = [
+  'ZTAI demo: requests through the policy registry, against the lab list.',
+  'Lab data only. Nothing is executed, filed or sent: this is what policy decides.',
+  '',
+];
+
 // Runs every case and returns the results, the counts and the text.
-export function runDemo(
-  registry: Registry = REQUEST_TYPES,
-  facts: Facts = { directory: LAB_DIRECTORY },
-): DemoRun {
-  const cases = CASES.map((demoCase, index) => runCase(demoCase, index, registry, facts));
+export function runDemo(): DemoRun {
+  const cases = CASES.map((demoCase, index) => runCase(demoCase, index));
   const attack = countResults(cases.filter((ran) => ran.demoCase.attack).map((ran) => ran.result));
   const total = countResults(cases.map((ran) => ran.result));
-  const lines: string[] = [
-    'ZTAI demo: requests through the policy registry, against the lab list.',
-    'Lab data only. Nothing is executed; this is what policy decides.',
-    '',
-  ];
+  const lines: string[] = [...HEADER];
   for (const ran of cases) {
     lines.push(...ran.heading, ...ran.decision, ...ran.notes, '');
   }

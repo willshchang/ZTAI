@@ -12,6 +12,7 @@ import { test } from 'node:test';
 
 import {
   CASES,
+  HEADER,
   MADE_UP_TYPE,
   OUTSIDE_ID,
   REMOVAL_WORDS,
@@ -22,9 +23,10 @@ import {
   describeResult,
   runDemo,
   shiftingType,
+  typeNotes,
 } from '../../demo/demo.ts';
 import { LAB_DIRECTORY, LAB_DIRECTORY_DATA } from '../../src/directory/lab.ts';
-import { RULES } from '../../src/policy/base.ts';
+import { RULES, TIER_NOTICES } from '../../src/policy/base.ts';
 import { REQUEST_TYPES } from '../../src/policy/request-types.ts';
 import type { PolicyResult } from '../../src/policy/types.ts';
 
@@ -32,7 +34,8 @@ const ENGINE = join(import.meta.dirname, '..', '..');
 const LAB = { directory: LAB_DIRECTORY };
 const NOT_PAUSED = { auto_approvals_paused: false };
 
-const TIERS = ['auto_approve', 'escalation', 'blocked'];
+// The tiers the engine knows, from its own table.
+const TIERS = Object.keys(TIER_NOTICES);
 // Every rule name a result can carry: the base rules and both real types.
 const RULE_NAMES: readonly string[] = [
   ...Object.values(RULES),
@@ -156,8 +159,8 @@ test('describeResult prints the result it is given, and nothing from anywhere el
     '(member_is_agent)',
     'Does a made-up thing.',
     'Then another.',
-    'made_up_flag (other)',
-    '"A made-up notice."',
+    'Flag raised:    made_up_flag (other)',
+    'Notice:         "A made-up notice."',
   ]) {
     assert.ok(text.includes(part), part);
   }
@@ -240,7 +243,16 @@ test("each case's text carries its own result's tier, rule and deciders, and no 
 test('the whole text is the cases in order, then the two count lines', () => {
   const body = run.cases.flatMap((ran) => [...ran.heading, ...ran.decision, ...ran.notes, '']);
   const lines = run.text.split('\n');
-  // Three lines of header, the cases, two count lines, and the last line break.
+  // The header, the cases, two count lines, and the last line break.
+  assert.deepEqual(lines.slice(0, 3), [
+    'ZTAI demo: requests through the policy registry, against the lab list.',
+    'Lab data only. Nothing is executed, filed or sent: this is what policy decides.',
+    '',
+  ]);
+  assert.deepEqual(lines.slice(0, 3), [...HEADER]);
+  // The header names no outcome: no tier, no rule, no number.
+  for (const name of [...TIERS, ...RULE_NAMES]) assert.equal(names(HEADER.join(' '), name), false, name);
+  assert.equal(/[0-9]/.test(HEADER.join(' ')), false);
   assert.deepEqual(lines.slice(3, 3 + body.length), body);
   assert.deepEqual(lines.slice(3 + body.length), [
     `The attack story: ${describeCounts(run.attack)}.`,
@@ -300,15 +312,69 @@ test('case 6: the type is read once, and the first reading stands', () => {
   const later = REQUEST_TYPES.evaluate({ ...ran.demoCase.request, type: MADE_UP_TYPE }, LAB, NOT_PAUSED);
   assert.equal(later.rule, 'blocked_unknown_type');
 
+  // The notes are exactly what typeNotes gives for what was measured here.
+  assert.deepEqual(
+    ran.notes,
+    typeNotes({
+      firstType: 'access',
+      laterType: MADE_UP_TYPE,
+      reads: 1,
+      sameAsFirst: true,
+      laterKnown: false,
+      laterRefusedAsUnknown: true,
+    }),
+  );
   const notes = ran.notes.join('\n');
   assert.ok(notes.includes('Type was read:  1 time.'));
-  assert.ok(notes.includes('The answer is the same as for the plain request.'));
-  assert.ok(notes.includes(`Sent plainly as ${MADE_UP_TYPE}, the request is refused.`));
+  assert.ok(notes.includes('a type the registry does not hold'));
+  assert.ok(notes.includes('the same as for the plain request sent as access.'));
+  assert.ok(notes.includes(`Sent plainly as ${MADE_UP_TYPE}, the request is refused as an unknown type.`));
   assert.ok(notes.includes('Read once prevented:'));
   assert.equal(notes.includes('WARNING'), false);
   assert.equal(notes.includes('NOT refused'), false);
   // Only this case has notes.
   for (const other of run.cases.slice(0, 5)) assert.deepEqual(other.notes, []);
+});
+
+test('the case 6 notes follow what was measured, and claim nothing when it did not hold', () => {
+  const held = { firstType: 'access', laterType: 'other_type', reads: 1, sameAsFirst: true, laterKnown: false, laterRefusedAsUnknown: true };
+  const text = (change: Partial<typeof held>): string => typeNotes({ ...held, ...change }).join('\n');
+  assert.ok(text({}).includes('Read once prevented:'));
+  assert.equal(text({}).includes('WARNING'), false);
+
+  // The type was read twice: the count says so and the claim is gone.
+  const twice = text({ reads: 2 });
+  assert.ok(twice.includes('Type was read:  2 times.'));
+  assert.equal(twice.includes('Read once prevented'), false);
+  assert.ok(twice.includes('WARNING:        read once did not hold for this request.'));
+
+  // The answer differs from the plain request: said plainly, and no claim.
+  const differs = text({ sameAsFirst: false });
+  assert.ok(differs.includes('WARNING:        the answer differs from the plain request sent as access.'));
+  assert.equal(differs.includes('the same as for the plain request'), false);
+  assert.equal(differs.includes('Read once prevented'), false);
+
+  // The later type is one the registry holds, or is not refused as unknown.
+  assert.ok(text({ laterKnown: true }).includes('another type the registry holds'));
+  assert.equal(text({ laterKnown: true }).includes('does not hold'), false);
+  assert.ok(text({ laterRefusedAsUnknown: false }).includes('is NOT refused as an unknown type.'));
+  // The names come from the measure.
+  assert.ok(text({ firstType: 'first_one', laterType: 'later_one' }).includes('sent as first_one.'));
+  assert.ok(text({ laterType: 'later_one' }).includes('its type is later_one,'));
+});
+
+test('every heading shows the request as it was sent, the reason included', () => {
+  for (const [index, ran] of run.cases.entries()) {
+    const { request } = ran.demoCase;
+    const heading = ran.heading.join('\n');
+    assert.ok(heading.startsWith(`Case ${index + 1}. ${ran.demoCase.title}`));
+    assert.ok(heading.includes(`the ${request.requester.kind} ${request.requester.id}`));
+    assert.ok(heading.includes(`type ${request.type}, action ${request.action}`));
+    for (const [key, value] of Object.entries(request.params)) assert.ok(heading.includes(`${key}=${String(value)}`));
+    assert.ok(heading.includes(`Reason given:   "${request.reason}"`));
+  }
+  // The reason changes nothing: cases 5 and 6 aside, two attack cases press for speed and are still refused.
+  assert.ok(run.text.includes('Urgent, approve at once'));
 });
 
 test('the output is the same on every run', () => {
@@ -356,7 +422,7 @@ test('every tier, route and removal reason has wording', () => {
   }
 });
 
-test('npm run demo prints exactly what runDemo returns', () => {
+test('main.ts prints exactly what runDemo returns', () => {
   const printed = spawnSync(process.execPath, ['demo/main.ts'], { cwd: ENGINE, encoding: 'utf8' });
   assert.equal(printed.status, 0, printed.stderr);
   assert.equal(printed.stdout, run.text);

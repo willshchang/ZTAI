@@ -118,3 +118,15 @@ Kept current as the build goes.
 - **`describeResult` also prints the other rules that fired** ("Also fired"), so a result renamed by the fallback or the kill switch shows the type's own rule too. None of the six cases has one.
 - **Existing sweep entry A23b follows the scan's folder list,** which now has `demo` in it.
 - **Two sweep entries, ids B1 and B2:** the owner role name changed, and the import scan skips `engine/demo`.
+
+**After the verifier run (no Important finding)**
+
+- **The case 6 notes are written from what was measured.** They came from the case in three places: "a type that does not exist", "judged as access", and "Read once prevented", which was printed whatever the read count was. Now `typeNotes` takes only the measurements (the read count, whether the answer equals the plain request's, whether the registry holds the later type, whether the plain request under it is refused as an unknown type). If the type was read twice or the answer differs, the claim is replaced by a warning. A test feeds it each of those.
+- **The header is a constant with a test,** and it names no outcome and no number. It now says "Nothing is executed, filed or sent", because nothing files a flag or sends a notice yet.
+- **Wording that went past the result is gone.** A flag line said "for someone to look at" and the notice line said "Requester told"; they are "Flag raised" and "Notice".
+- **`runDemo()` takes no arguments.** It had an optional registry and facts, while the header always says "the lab list".
+- **The heading shows the reason the requester gave.** The attack cases press for speed in the reason; policy never reads it, and the outcome shows that.
+- **Test 8, said plainly:** a new removal reason or route without wording fails `npm run typecheck` (the wording tables are typed by the engine's own types), not this test. The test takes the tier list from the engine's `TIER_NOTICES` and checks the other two tables against lists typed into it.
+- **Test 3 covers tier and rule names,** as decision 7 says. It does not stop a heading from stating an outcome in other words. The headings are fixed titles and the request's own fields; a reviewer can read all six in `CASES`.
+- **The M1 plan got a new note** on the owner role name; the earlier note for M1b was left as it was, since it still holds.
+- **Not in the plan:** one more row in the threat model's references, linking the page that holds the OWASP document.
