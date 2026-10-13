@@ -16,7 +16,7 @@ From the repo root:
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
 - `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets). CI runs this as one step
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks (`.githooks/`) and the Claude Code hooks (`.claude/`). About 28 minutes on this machine (the Claude Code hook entries take about 9 seconds each). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks (`.githooks/`) and the Claude Code hooks (`.claude/`). About 30 to 35 minutes on this machine (the Claude Code hook entries take 10 to 15 seconds each). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -47,7 +47,7 @@ The permission rules in `.claude/settings.json` match the command text and are n
 
 Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. Older versions don't support it (requires v2.1.295 or later). If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
 
-Open Claude Code at the repo root, never in a subfolder such as `engine/`. A session opened in a subfolder does not load `.claude/settings.json`, so the path hook and the permission rules are absent there (seen on 2026-10-13: a lock file was written with no block). The verifier fails closed in such a session; nothing else does.
+Open Claude Code at the repo root, never in a subfolder such as `engine/`. If your session's folder is not the repo root, stop and tell Will. A session opened in a subfolder does not load `.claude/settings.json`, so the path hook, the deny rules and the ask rules are absent there (the permissions docs: "no parent-directory fallback"; seen on 2026-10-13, when a lock file was written with no block). The verifier fails closed in such a session; nothing else does. Threat row B12.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

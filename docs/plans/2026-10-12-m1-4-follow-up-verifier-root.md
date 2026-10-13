@@ -202,3 +202,16 @@ Kept current as the build goes.
   - Recorded in row B4 and in `CLAUDE.md` (open Claude Code at the repo root). Not tested: whether the deny and ask rules are absent there too. Likely, since they are in the same file.
   - Both test files (`engine/live-check-4.txt`, `engine/yarn.lock`) were deleted; `git status` clean.
   - The settings docs (https://code.claude.com/docs/en/settings) have no plain statement of where `.claude/settings.json` is looked up for a session opened in a subfolder, so this rests on what was seen.
+
+**After the reviewer's read of `171b607`** (aligned with Will on 2026-10-13)
+
+- **The check 4 reading is confirmed by the docs.** Permissions page (https://code.claude.com/docs/en/permissions): "Hooks and other `.claude/settings.json` keys load from the current working directory's `.claude/` folder with no parent-directory fallback, alongside your user `~/.claude/settings.json` and managed settings." So the deny rules and the ask rules are absent in a subfolder session too, not only the hook. The note above that said the docs had no plain statement was wrong: I had looked on the settings page only.
+- **The gap is recorded here and fixed in its own PR,** which must merge before Will creates `.env` (before M1-5). Its two parts are in the M1 plan's drift section: checks at commit and in CI for changes, and user-level deny rules plus a session guard for reads.
+- **New threat row B12,** "A session opened in a subfolder loses the project's guards", status Gap. B3 and B4 point to it. **B4 goes from Built to Partial.**
+- **A correction to something I told Will:** "a secret is still caught at commit by gitleaks" covers committing only. Reading `.env` into Claude's context is not a commit, and no commit or CI check sees it. B3 says so now.
+- **`CLAUDE.md`:** "If your session's folder is not the repo root, stop and tell Will."
+- **The PowerShell prompt is accepted** (Will's decision). No allow rule, in the repo or in his local settings. B10 says a verifier run that uses PowerShell waits for a person.
+- **An ADR and proposal edits follow as their own docs PR after #13:** "Enforcement sits where the action executes; an agent holds no credentials for the resources it asks about". Noted in the M1 plan's drift section, with the proposal rows to edit.
+- **A `:/` path before `--` with no `cwd` passes:** agreed by the reviewer.
+
+**The full sweep on the final code** (at `171b607`; every commit after it changes docs only): 382 mutations, 382 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.7 s (engine), 3.6 s (hooks), 15.6 s (claude-hooks). It took 34 minutes 16 seconds, with other test runs going on the same machine for part of it. `CLAUDE.md` now says 30 to 35 minutes. The earlier full sweep (373 entries, at `4eb90d9`) is superseded.
