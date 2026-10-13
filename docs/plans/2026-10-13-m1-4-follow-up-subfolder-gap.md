@@ -460,4 +460,6 @@ Kept current as the build goes.
   - Not seen by the session: the job summary table, and how the warnings look in the "Files changed" tab. The base-branch path of the step runs for real on the first PR after this one merges.
   - That run had 10 warnings (8 files, the line that names them all, the fallback notice). GitHub shows a limited number of annotations for one step; the number was not checked against the docs. This is why the line that names every file comes first and the job summary holds the full table.
 
-**Still to do, with Will:** the install in his user settings and live checks A1 to E. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), the full sweep on the final code, and the PR marked ready.
+**The full sweep** (at `f36dfaa`, the same code as `f0fe3bb`; every commit after it changes docs only): 457 mutations, 457 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.8 s (engine), 4.2 s (hooks), 19.0 s (claude-hooks). It took 55 minutes 15 seconds, against 34 before this PR: 36 of the 75 new entries run the Claude Code hook tests, at about 19 seconds each. `CLAUDE.md` now says about 55 minutes. It was started before the hands-on step so the two overlap; if the live checks change any code, it is run again.
+
+**Still to do, with Will:** the install in his user settings and live checks A1 to E, which he does after the reviews. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), and the PR marked ready.
