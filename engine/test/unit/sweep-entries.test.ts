@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { applyMutation, occurrences } from '../../sweep/apply.ts';
-import { EXTRA_FILES, isSweepable } from '../../sweep/judge.ts';
+import { EXTRA_FILES, isSweepable, suiteOf } from '../../sweep/judge.ts';
 import { MUTATIONS } from '../../sweep/mutations.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -42,8 +42,7 @@ test('every entry names a file under engine/ or one of the named extra files', (
 
 test('an entry is checked against the tests that cover its file', () => {
   for (const { id, file, suite } of MUTATIONS) {
-    const expected = file.startsWith('.githooks/') ? 'hooks' : 'engine';
-    assert.equal(suite ?? 'engine', expected, `${id}: ${file}`);
+    assert.equal(suite ?? 'engine', suiteOf(file), `${id}: ${file}`);
   }
 });
 

@@ -65,8 +65,12 @@ jobs:
       - name: Workspace tests
         run: npm test
 
+      # ZTAI_REQUIRE_SHELLS: the two tests that run the verifier's rewrite in a
+      # real shell fail, not skip, if this runner has no bash or no pwsh.
       - name: Hook tests (Claude Code hooks, their registration, git hooks)
         run: npm run test:hooks
+        env:
+          ZTAI_REQUIRE_SHELLS: "1"
 
   secrets:
     name: Scan for secrets

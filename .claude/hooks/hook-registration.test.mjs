@@ -28,7 +28,9 @@ function frontmatterLines(text) {
 }
 
 function value(text) {
-  return text.startsWith('[') ? JSON.parse(text) : text;
+  if (text.startsWith('[')) return JSON.parse(text);
+  // A whole number, such as a timeout, is read as a number.
+  return /^\d+$/.test(text) ? Number(text) : text;
 }
 
 // Reads the hooks block of a subagent's frontmatter into the same shape
@@ -48,8 +50,8 @@ function hooksBlock(lines) {
 
     const eventLine = /^ {2}([A-Za-z]+):$/.exec(line);
     const matcherLine = /^ {4}- matcher: "([^"]*)"$/.exec(line);
-    const firstKeyLine = /^ {8}- ([a-z]+): (.+)$/.exec(line);
-    const keyLine = /^ {10}([a-z]+): (.+)$/.exec(line);
+    const firstKeyLine = /^ {8}- ([A-Za-z]+): (.+)$/.exec(line);
+    const keyLine = /^ {10}([A-Za-z]+): (.+)$/.exec(line);
 
     if (eventLine) {
       event = [];
@@ -74,21 +76,32 @@ function hooksBlock(lines) {
   return events;
 }
 
+// Both hooks are guards, so each must also fail closed: a hook that cannot
+// start, crashes, times out or prints output Claude Code cannot read blocks
+// the tool call (onFailure, Claude Code 2.1.295 or later). A timeout blocks
+// too, so the time limit is pinned: long enough for a slow start.
+// https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails
+const TIMEOUT_SECONDS = 30;
+
 function assertRegistered(hooks, matcher, script, where) {
   const entries = hooks?.PreToolUse;
   assert.ok(Array.isArray(entries), `${where}: hooks.PreToolUse should be a list`);
 
   const scriptArg = `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${script}`;
-  const registered = entries.some((entry) =>
-    entry?.matcher === matcher
-    && Array.isArray(entry.hooks)
-    && entry.hooks.some((hook) =>
+  const guards = entries
+    .filter((entry) => entry?.matcher === matcher && Array.isArray(entry.hooks))
+    .flatMap((entry) => entry.hooks)
+    .filter((hook) =>
       hook?.type === 'command'
       && hook.command === 'node'
       && Array.isArray(hook.args)
       && hook.args.length === 1
-      && hook.args[0] === scriptArg));
-  assert.ok(registered, `${where}: no PreToolUse entry with matcher "${matcher}" that runs node ${scriptArg}`);
+      && hook.args[0] === scriptArg);
+  assert.ok(guards.length > 0, `${where}: no PreToolUse entry with matcher "${matcher}" that runs node ${scriptArg}`);
+  for (const hook of guards) {
+    assert.equal(hook.onFailure, 'block', `${where}: ${script} should have onFailure set to block`);
+    assert.equal(hook.timeout, TIMEOUT_SECONDS, `${where}: ${script} should have a timeout of ${TIMEOUT_SECONDS}`);
+  }
 
   assert.ok(existsSync(path.join(HOOKS_DIR, script)), `${script} should exist next to this test`);
 }
@@ -117,7 +130,7 @@ test('the frontmatter reader refuses what it cannot read', () => {
 });
 
 test('a registration check fails when the entry is missing or different', () => {
-  const good = { PreToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-paths.mjs'] }] }] };
+  const good = { PreToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-paths.mjs'], timeout: 30, onFailure: 'block' }] }] };
   assertRegistered(good, 'Edit|Write', 'protect-paths.mjs', 'sample');
 
   const check = (hooks) => () => assertRegistered(hooks, 'Edit|Write', 'protect-paths.mjs', 'sample');
@@ -135,4 +148,49 @@ test('a registration check fails when the entry is missing or different', () => 
   assert.throws(check(withHook({ ...hook, args: [] })), /no PreToolUse entry/);
   assert.throws(check(withHook({ ...hook, args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/other.mjs'] })), /no PreToolUse entry/);
   assert.throws(check(withHook({ ...hook, args: [...hook.args, '--help'] })), /no PreToolUse entry/);
+});
+
+test('a registration check fails when the hook does not fail closed', () => {
+  const hook = { type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-paths.mjs'], timeout: 30, onFailure: 'block' };
+  const check = (...hooks) => () =>
+    assertRegistered({ PreToolUse: [{ matcher: 'Edit|Write', hooks }] }, 'Edit|Write', 'protect-paths.mjs', 'sample');
+  const without = (key) => Object.fromEntries(Object.entries(hook).filter(([name]) => name !== key));
+
+  check(hook)();
+
+  assert.throws(check(without('onFailure')), /onFailure set to block/);
+  assert.throws(check({ ...hook, onFailure: 'continue' }), /onFailure set to block/);
+  assert.throws(check({ ...hook, onFailure: 'Block' }), /onFailure set to block/);
+  assert.throws(check({ ...hook, onFailure: true }), /onFailure set to block/);
+  assert.throws(check({ ...hook, onfailure: 'block', onFailure: undefined }), /onFailure set to block/);
+
+  assert.throws(check(without('timeout')), /timeout of 30/);
+  assert.throws(check({ ...hook, timeout: 10 }), /timeout of 30/);
+  assert.throws(check({ ...hook, timeout: '30' }), /timeout of 30/);
+  assert.throws(check({ ...hook, timeout: 300 }), /timeout of 30/);
+
+  // A second copy of the registration that does not fail closed is refused
+  // too: either copy could be the one that runs.
+  assert.throws(check(hook, { ...hook, onFailure: 'continue' }), /onFailure set to block/);
+});
+
+test('the frontmatter reader reads onFailure and a timeout as a number', () => {
+  const hooks = hooksBlock([
+    'hooks:',
+    '  PreToolUse:',
+    '    - matcher: "Bash|PowerShell"',
+    '      hooks:',
+    '        - type: command',
+    '          command: node',
+    '          args: ["${CLAUDE_PROJECT_DIR}/.claude/hooks/verifier-commands.mjs"]',
+    '          timeout: 30',
+    '          onFailure: block',
+  ]);
+  assert.deepEqual(hooks.PreToolUse[0].hooks[0], {
+    type: 'command',
+    command: 'node',
+    args: ['${CLAUDE_PROJECT_DIR}/.claude/hooks/verifier-commands.mjs'],
+    timeout: 30,
+    onFailure: 'block',
+  });
 });

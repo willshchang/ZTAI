@@ -20,6 +20,7 @@ import {
   isSweepable,
   judge,
   suiteFolder,
+  suiteOf,
   summaryLine,
   testArgs,
 } from '../../sweep/judge.ts';
@@ -42,11 +43,35 @@ function output(failed: number, names: readonly string[] = []): string {
   ].join('\n');
 }
 
-test('the reporter is named, for both suites', () => {
+test('the reporter is named, for every suite', () => {
   assert.deepEqual(testArgs('engine'), ['--test', '--test-reporter=spec', 'test/**/*.test.ts']);
   assert.deepEqual(testArgs('hooks'), ['--test', '--test-reporter=spec', '.githooks/git-hooks.test.mjs']);
+  assert.deepEqual(testArgs('claude-hooks'), [
+    '--test',
+    '--test-reporter=spec',
+    '.claude/hooks/protect-paths.test.mjs',
+    '.claude/hooks/verifier-commands.test.mjs',
+    '.claude/hooks/hook-registration.test.mjs',
+  ]);
   assert.equal(suiteFolder('engine'), 'engine');
   assert.equal(suiteFolder('hooks'), '.');
+  assert.equal(suiteFolder('claude-hooks'), '.');
+});
+
+test('a file is checked by the suite that covers it', () => {
+  assert.equal(suiteOf('engine/src/policy/base.ts'), 'engine');
+  assert.equal(suiteOf('eslint.config.mjs'), 'engine');
+  assert.equal(suiteOf('.githooks/pre-commit'), 'hooks');
+  assert.equal(suiteOf('.claude/hooks/verifier-commands.mjs'), 'claude-hooks');
+  assert.equal(suiteOf('.claude/settings.json'), 'claude-hooks');
+  assert.equal(suiteOf('.claude/agents/verifier.md'), 'claude-hooks');
+  // Every test file a hook suite runs is copied into the working copy.
+  for (const suite of ['hooks', 'claude-hooks'] as const) {
+    for (const file of testArgs(suite).slice(2)) {
+      assert.ok(EXTRA_FILES.includes(file), file);
+      assert.equal(suiteOf(file), suite, file);
+    }
+  }
 });
 
 test('the output of a real run with those arguments can be read', () => {
@@ -255,7 +280,8 @@ test('an entry may only touch the engine or a named extra file', () => {
     'package.json',
     'package-lock.json',
     '.github/workflows/ci.yml',
-    '.claude/settings.json',
+    '.claude/settings.local.json',
+    '.claude/hooks/other.mjs',
     '.githooks/other',
     'engine/../package.json',
     '../engine/src/policy/base.ts',
