@@ -7,8 +7,9 @@
 //   npm run sweep -- --markdown   the table as Markdown, for a PR body
 //
 // It never writes to the real tree. It copies engine/, the lint config, the
-// git hooks and the Claude Code hooks (with the two files that register
-// them) into .sweep/ at the repo root (git ignores it), mutates and
+// git hooks, the CI check on changed files (with the workflow that runs it)
+// and the Claude Code hooks (with the files that register them) into
+// .sweep/ at the repo root (git ignores it), mutates and
 // tests only the copy, puts each mutated file back from the real tree, and
 // deletes the copy at the end. If the run is killed halfway, the worst case
 // is a leftover .sweep/ folder, which the next run deletes first.
