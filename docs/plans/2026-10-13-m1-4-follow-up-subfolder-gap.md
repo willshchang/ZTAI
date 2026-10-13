@@ -237,11 +237,16 @@ Then live checks A1 to A5.
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\hooks" | Out-Null
 Copy-Item "C:\Users\iwill\Dev\ZTAI\.claude\hooks\session-root-guard.mjs" "$env:USERPROFILE\.claude\hooks\session-root-guard.mjs"
 Get-FileHash "C:\Users\iwill\Dev\ZTAI\.claude\hooks\session-root-guard.mjs", "$env:USERPROFILE\.claude\hooks\session-root-guard.mjs"
-'{"hook_event_name":"PreToolUse","cwd":"C:\\Users\\iwill\\Dev\\ZTAI\\engine"}' | node "$env:USERPROFILE\.claude\hooks\session-root-guard.mjs"; "exit code $LASTEXITCODE"
-'{"hook_event_name":"PreToolUse","cwd":"C:\\Users\\iwill\\Dev\\ZTAI"}' | node "$env:USERPROFILE\.claude\hooks\session-root-guard.mjs"; "exit code $LASTEXITCODE"
+
+$guard = "$env:USERPROFILE\.claude\hooks\session-root-guard.mjs"
+$try = "const r=require('child_process').spawnSync(process.execPath,[process.argv[1]],{input:JSON.stringify({hook_event_name:'PreToolUse',cwd:process.argv[2]}),encoding:'utf8',env:{...process.env,CLAUDE_PROJECT_DIR:''}});console.log(r.stderr.trim()||'(no message)');console.log('exit code',r.status)"
+node -e $try $guard "C:\Users\iwill\Dev\ZTAI\engine"
+node -e $try $guard "C:\Users\iwill\Dev\ZTAI"
 ```
 
-Expect: equal hashes, then the blocked message and `exit code 2`, then no message and `exit code 0`. If not, stop: do not paste the hooks block.
+Expect: equal hashes, then the blocked message and `exit code 2`, then `(no message)` and `exit code 0`. If not, stop: do not paste the hooks block.
+
+(The first version of this plan piped a JSON string to the script. That form is wrong on a machine where PowerShell puts a byte order mark in front of a piped string: see the drift section.)
 
 Then paste this between line 1 (`{`) and `  "permissions": {`:
 
@@ -437,3 +442,22 @@ The branch is checked in the same command as every commit. Guard files: new ones
 Kept current as the build goes.
 
 - **The baseline on `main` (`cf53a83`) was green:** `npm ci` (0 vulnerabilities), typecheck and lint clean, 471 engine tests, 115 hook tests.
+- **The PR is #14.** The plan commit was made before the number existed, so its subject has no number.
+- **The by-hand try of the installed script goes through `node`, not through a pipe.** The plan first gave `'{...}' | node <script>`. In the session's PowerShell that sent a byte order mark in front of the JSON (the first three bytes were `ef bb bf`), and the guard refused it as "not valid JSON" for the root and the subfolder alike. The guard is right to: Claude Code never sends one. The hands-on step and `docs/user-level-guard.md` now start the script from `node` with `spawnSync` and its `input` option, which was run against the real folders: `Dev\ZTAI\engine` exit 2 with the message, `Dev\ZTAI` exit 0, `Dev\WSHC-ZTAI-Lab` exit 0, `Dev` exit 0. The Bash tool has a trap of its own: it turns `\\` into `\`, which also makes the JSON invalid. Both are in `CLAUDE.md` under "Things Claude gets wrong".
+- **The guard also refuses a subfolder of the Lab repo.** Tried by hand: `Dev\WSHC-ZTAI-Lab\03-agents` exits 2 and names `Dev\WSHC-ZTAI-Lab`. That is the rule as written (that repo has its own `.claude/settings.json`). Will opens the Lab at its root or the session is refused.
+- **The guard's decision can be called as a function,** `decide(raw, env, stat)`. A lookup that fails for another reason than "not there" (no permission, an I/O error) must refuse, and on Windows no test could make a real lookup fail that way. So the function takes the lookup as a parameter and a test hands in one that fails. The file still runs as a hook when it is started; it only stays quiet when the file Node was started with is a test file (`*.test.mjs`) that imports it. Running is the default, so a copy under any other name runs. The CI script works the same way.
+- **One test needs real file permissions** (a closed `.claude` folder) and is skipped on Windows. CI, on Linux, runs it. So each system skips what only the other can run: Windows 1, Linux 6.
+- **More Windows path cases than the three asked for.** Besides the drive root, another case and a trailing slash: forward slashes, the long-path form (`\\?\C:\...`), a bare drive letter (`C:`, refused as not absolute), and the Git Bash form (`/c/Users/...`, refused because Node can't find that folder, where passing it would let every such session through). All pass on Windows.
+- **75 sweep entries, D1 to D75,** against "about 40" in the plan: 17 for the guard, 13 for the lines for user settings, 6 for the test that reads them, 28 for the CI script, 10 for the job in `ci.yml`, 1 for the shell test.
+- **Matching ignores case for lock files and guard paths,** and a `package.json` under `node_modules/` matches no lock file. Both are in the plan's design; the reason is Windows, where `Package-Lock.json` and `.CLAUDE/` are the same files as the lower-case names.
+- **A file name in the job summary is written with numeric HTML entities** for every character outside letters, digits, space and `. / -`. The plan named four characters; a short allow list is simpler to be sure of.
+- **`CLAUDE.md`, "Never":** the guard-file rule now names the Write tool for a new file, with the docs quote that the `Edit(...)` rules cover it.
+- **Hook tests:** 190 on Windows (189 pass, 1 skipped), up from 115.
+- **A first sweep of the 75 new entries** (at `f0fe3bb`): 75 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 19.3 s (claude-hooks), 4.2 s (hooks). The full sweep runs on the final code.
+- **CI on `f0fe3bb`, Linux: all three jobs passed.**
+  - 471 engine tests. 190 hook tests: 184 pass, 6 skipped, which are the six Windows path cases. The file-permission case ran there and passed, and so did the three tests that run the step's shell lines.
+  - The `changes` job, on its own PR: it used the fallback, because `main` has no copy of the script yet, and said so in a warning ("The base branch has no .github/scripts/changed-files.mjs, so this run used the pull request's own copy."). One warning named all 8 guard files, and each file got its own: `package.json`, `.github/workflows/ci.yml`, `.github/scripts/changed-files.mjs` and its test, `.claude/user-settings.snippet.json`, `.claude/hooks/session-root-guard.mjs` and its test, `.claude/hooks/hook-registration.test.mjs`. No lock file changed, so the job passed. Read from GitHub's API for the run's annotations.
+  - Not seen by the session: the job summary table, and how the warnings look in the "Files changed" tab. The base-branch path of the step runs for real on the first PR after this one merges.
+  - That run had 10 warnings (8 files, the line that names them all, the fallback notice). GitHub shows a limited number of annotations for one step; the number was not checked against the docs. This is why the line that names every file comes first and the job summary holds the full table.
+
+**Still to do, with Will:** the install in his user settings and live checks A1 to E. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), the full sweep on the final code, and the PR marked ready.
