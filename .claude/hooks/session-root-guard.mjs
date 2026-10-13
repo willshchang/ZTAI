@@ -30,10 +30,11 @@ import path from 'node:path';
 const PREFIX = 'session-root-guard hook:';
 
 // Whether something exists at this path. An error other than "not there" is
-// thrown: the path could not be checked, and that is not a "no".
-function exists(target) {
+// thrown: the path could not be checked, and that is not a "no". `stat` is
+// fs.statSync, handed in so a test can make a lookup fail.
+function exists(target, stat) {
   try {
-    statSync(target);
+    stat(target);
     return true;
   } catch (error) {
     if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false;
@@ -45,10 +46,10 @@ function exists(target) {
 // clone, a file in a worktree or a submodule. Null when there is none. The
 // walk ends at the top of the drive or file system, where a folder is its
 // own parent.
-function repoRoot(start) {
+function repoRoot(start, stat) {
   let folder = start;
   for (;;) {
-    if (exists(path.join(folder, '.git'))) return folder;
+    if (exists(path.join(folder, '.git'), stat)) return folder;
     const parent = path.dirname(folder);
     if (parent === folder) return null;
     folder = parent;
@@ -56,7 +57,7 @@ function repoRoot(start) {
 }
 
 // The reason to refuse, or null to let the session through.
-function reasonToRefuse(raw, env) {
+function reasonToRefuse(raw, env, stat) {
   let input;
   try {
     input = JSON.parse(raw);
@@ -80,7 +81,7 @@ function reasonToRefuse(raw, env) {
   }
   let isFolder;
   try {
-    isFolder = statSync(session).isDirectory();
+    isFolder = stat(session).isDirectory();
   } catch {
     isFolder = false;
   }
@@ -91,10 +92,10 @@ function reasonToRefuse(raw, env) {
   let root;
   let rootHasSettings = false;
   try {
-    root = repoRoot(session);
+    root = repoRoot(session, stat);
     // Not in a repo, or opened at the root: nothing is lost.
     if (root !== null && root !== session) {
-      rootHasSettings = exists(path.join(root, '.claude', 'settings.json'));
+      rootHasSettings = exists(path.join(root, '.claude', 'settings.json'), stat);
     }
   } catch (error) {
     return `The folders above ${session} could not be checked (${error?.code ?? 'unknown error'}).`;
@@ -105,19 +106,37 @@ function reasonToRefuse(raw, env) {
   return `This session was opened in ${session}, below the repo root ${root}. That repo has its own .claude/settings.json, and a session opened below the root loads none of it (hooks, deny rules, ask rules). Close this session and open Claude Code at ${root}.`;
 }
 
-let reason;
-try {
-  let raw = '';
-  process.stdin.setEncoding('utf8');
-  for await (const chunk of process.stdin) raw += chunk;
-  reason = reasonToRefuse(raw, process.env);
-} catch (error) {
-  reason = `The check itself failed (${error instanceof Error ? error.message : String(error)}).`;
+// The decision for one hook input: the reason to refuse, or null. A failure
+// of the check itself is a refusal too, never a pass.
+export function decide(raw, env, stat = statSync) {
+  try {
+    return reasonToRefuse(raw, env, stat);
+  } catch (error) {
+    return `The check itself failed (${error instanceof Error ? error.message : String(error)}).`;
+  }
 }
 
-// The exit code is set, and the process ends on its own once stderr is
-// written: nothing is cut off.
-if (reason !== null) {
-  process.stderr.write(`${PREFIX} blocked. ${reason}\n`);
-  process.exitCode = 2;
+// The hook runs whenever this file is started, under any name, unless the
+// file Node was started with is a test file that only imports it. Running is
+// the default on purpose: a copy that did nothing would let every session
+// through.
+const STARTED_BY_A_TEST = /\.test\.mjs$/.test(process.argv[1] ?? '');
+
+if (!STARTED_BY_A_TEST) {
+  let reason;
+  try {
+    let raw = '';
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) raw += chunk;
+    reason = decide(raw, process.env);
+  } catch (error) {
+    reason = `The hook input could not be read (${error instanceof Error ? error.message : String(error)}).`;
+  }
+
+  // The exit code is set, and the process ends on its own once stderr is
+  // written: nothing is cut off.
+  if (reason !== null) {
+    process.stderr.write(`${PREFIX} blocked. ${reason}\n`);
+    process.exitCode = 2;
+  }
 }

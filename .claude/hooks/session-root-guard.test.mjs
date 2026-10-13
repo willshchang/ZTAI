@@ -13,10 +13,13 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Importing the hook does not run it: this file's name ends in .test.mjs.
+import { decide } from './session-root-guard.mjs';
 
 const HOOK = fileURLToPath(new URL('./session-root-guard.mjs', import.meta.url));
 
@@ -119,14 +122,14 @@ function assertRefused(result, label, pattern = /./) {
   assert.equal(result.stdout, '', `${label}: stdout should be empty`);
 }
 
+function belowRootReason(session, root) {
+  return `This session was opened in ${session}, below the repo root ${root}. That repo has its own .claude/settings.json, and a session opened below the root loads none of it (hooks, deny rules, ask rules). Close this session and open Claude Code at ${root}.`;
+}
+
 // Refused because the session is below a root that has settings.
 function assertBelowRoot(result, label, session, root) {
   assertRefused(result, label);
-  assert.equal(
-    result.stderr,
-    `session-root-guard hook: blocked. This session was opened in ${session}, below the repo root ${root}. That repo has its own .claude/settings.json, and a session opened below the root loads none of it (hooks, deny rules, ask rules). Close this session and open Claude Code at ${root}.\n`,
-    label,
-  );
+  assert.equal(result.stderr, `session-root-guard hook: blocked. ${belowRootReason(session, root)}\n`, label);
 }
 
 function assertPassed(result, label) {
@@ -258,6 +261,58 @@ test('refuses: a folder that cannot be looked into, on a system with file permis
   } finally {
     chmodSync(closed, 0o755);
   }
+});
+
+// The same decision, called as a function, so that a lookup can be made to
+// fail on every platform.
+
+function inputText(cwd) {
+  return JSON.stringify(inputFor('PreToolUse', cwd));
+}
+
+// fs.statSync, except that looking at one path fails with the given code.
+function failingStat(target, code) {
+  return (asked) => {
+    if (asked === target) throw Object.assign(new Error(`cannot look at ${asked}`), code === undefined ? {} : { code });
+    return statSync(asked);
+  };
+}
+
+test('as a function, the decision is the one the hook prints', () => {
+  assert.equal(decide(inputText(REPO), {}), null);
+  assert.equal(decide(inputText(ENGINE), {}), belowRootReason(ENGINE, REPO));
+  assert.equal(decide(inputText(REPO), { CLAUDE_PROJECT_DIR: ENGINE }), belowRootReason(ENGINE, REPO));
+  assert.equal(decide('not json', { CLAUDE_PROJECT_DIR: REPO }), 'The hook input is not valid JSON.');
+});
+
+test('refuses: a lookup that fails for another reason than "not there"', () => {
+  // Whether the root holds a settings file cannot be told. That is not a "no".
+  const settings = path.join(REPO, '.claude', 'settings.json');
+  assert.equal(decide(inputText(ENGINE), {}, failingStat(settings, 'EACCES')), `The folders above ${ENGINE} could not be checked (EACCES).`);
+  assert.equal(decide(inputText(ENGINE), {}, failingStat(settings, 'EPERM')), `The folders above ${ENGINE} could not be checked (EPERM).`);
+  // Whether a folder on the way up is a repo root cannot be told.
+  assert.equal(decide(inputText(DEEP), {}, failingStat(path.join(ENGINE, '.git'), 'EACCES')), `The folders above ${DEEP} could not be checked (EACCES).`);
+  // Without the failure this session would pass: it is outside any repo.
+  assert.equal(decide(inputText(PLAIN_SUB), {}, statSync), null);
+  assert.equal(decide(inputText(PLAIN_SUB), {}, failingStat(path.join(PLAIN, '.git'), 'EIO')), `The folders above ${PLAIN_SUB} could not be checked (EIO).`);
+  // An error with no code is still an error.
+  assert.equal(decide(inputText(ENGINE), {}, failingStat(settings)), `The folders above ${ENGINE} could not be checked (unknown error).`);
+});
+
+test('"not there" is the one answer that means no', () => {
+  const settings = path.join(TEMP, 'bare', '.claude', 'settings.json');
+  for (const code of ['ENOENT', 'ENOTDIR']) {
+    assert.equal(decide(inputText(BARE_SUB), {}, failingStat(settings, code)), null, code);
+  }
+});
+
+test('refuses: a failure of the check itself', () => {
+  const env = {
+    get CLAUDE_PROJECT_DIR() {
+      throw new Error('the environment cannot be read');
+    },
+  };
+  assert.equal(decide(inputText(REPO), env), 'The check itself failed (the environment cannot be read).');
 });
 
 // What the hook prints
