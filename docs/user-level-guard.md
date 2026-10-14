@@ -27,6 +27,14 @@ The script is `.claude/hooks/session-root-guard.mjs`. The lines to paste are in 
 
 On Windows, `~/.claude` is `%USERPROFILE%\.claude`.
 
+**On Will's machine it is installed** (2026-10-13), and every live check in the plan passed, on Claude Code 2.1.296 and 2.1.299. What to expect from it:
+
+- In a session opened in a subfolder, a prompt is refused before Claude sees it ("UserPromptSubmit operation blocked by hook"), and a tool call is refused with the guard's message, which names the root to open.
+- A read of an env or key file is denied with "File is in a directory that is denied". That is the tool's general wording: the rule follows the file pattern, and a plain file in the same folder reads fine.
+- Matching files are also hidden from Claude's Glob and Grep, and an `@` mention of one is quietly not attached.
+- `/cd` answers "/cd is turned off by the Cd rule in user settings". Claude Code's startup warning still says the `Cd` deny rule "matches no known tool". The rule works all the same.
+- In a subfolder session, Claude may refuse on its own before calling any tool, because `CLAUDE.md` tells it to stop. That is not the guard. To see the guard work, tell Claude to call one tool.
+
 ## What it does not do
 
 - **Another machine has none of this.** A second clone, a new laptop, a cloud session. There, only the CI check holds, and it covers changes, not reads.
@@ -66,6 +74,8 @@ node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console
 ```
 
 A settings file is strict JSON. A missing or extra comma makes Claude Code report a Settings Error at the next start.
+
+In the same stage, go through the `"allow"` list in that file. An allow rule that runs any script (`Bash(node -e ' *)`, `Bash(python -)`) lets a script read an env file with no prompt, which no deny rule stops, and one such as `Bash(gh pr *)` pre-approves `gh pr merge` wherever the project's deny rule is not loaded. On Will's machine the list went from 33 rules to 4 (decision 6 in the plan).
 
 **3. Stage B, the guard on tool calls.** Copy the script, and try it by hand before it is wired in (PowerShell):
 
