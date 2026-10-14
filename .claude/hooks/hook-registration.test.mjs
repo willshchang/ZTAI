@@ -6,6 +6,11 @@
 // places the hooks are wired: .claude/settings.json (protect-paths) and the
 // frontmatter of .claude/agents/verifier.md (verifier-commands).
 //
+// It also reads .claude/user-settings.snippet.json: the lines the owner
+// pastes into his own ~/.claude/settings.json for the user-level guard
+// (session-root-guard) and the deny rules that go with it. See the end of
+// this file.
+//
 // Default deny: a file that cannot be read or parsed fails the test.
 
 import { test } from 'node:test';
@@ -193,4 +198,165 @@ test('the frontmatter reader reads onFailure and a timeout as a number', () => {
     timeout: 30,
     onFailure: 'block',
   });
+});
+
+// The user-level part (threat model row B12). The session guard and the deny
+// rules for env and key files are registered in the owner's own
+// ~/.claude/settings.json, which no test can read. What can be checked is
+// the file he pastes from, .claude/user-settings.snippet.json: a test fails
+// if those lines stop being the ones the guard needs.
+
+const SNIPPET = path.resolve(HOOKS_DIR, '..', 'user-settings.snippet.json');
+const USER_GUARD = 'session-root-guard.mjs';
+
+// A file rule of the project, rewritten for user settings. In project
+// settings "/**/x" starts at the repo root. In user settings a single slash
+// starts at ~/.claude, so the same rule is written "//**/x": any folder on
+// any drive.
+// https://code.claude.com/docs/en/permissions#read-and-edit
+function userLevel(rule) {
+  return rule.replace('(/**/', '(//**/');
+}
+
+function projectFileRules(settings) {
+  const rules = (settings?.permissions?.deny ?? []).filter((rule) => /^(Read|Edit)\(/.test(rule));
+  for (const rule of rules) {
+    assert.match(rule, /^(Read|Edit)\(\/\*\*\/[^/)]+\)$/, `a project file rule this test cannot rewrite: ${rule}`);
+  }
+  return rules;
+}
+
+// The guard's own two places: the file that registers it and the folder that
+// holds the copy that runs. Claude Code already asks before a write under
+// ~/.claude in the modes that prompt; a deny rule refuses it in every mode.
+// https://code.claude.com/docs/en/permission-modes#protected-paths
+const OWN_PLACES = ['Edit(~/.claude/settings.json)', 'Edit(~/.claude/hooks/**)'];
+
+// The deny list for user settings: every file rule of the project, in every
+// folder; the guard's own two places; and Cd, which turns off /cd (a second
+// way into a subfolder).
+function assertUserDeny(permissions, projectRules, where) {
+  assert.deepEqual(Object.keys(permissions ?? {}), ['deny'], `${where}: permissions should hold a deny list and nothing else (no allow, no ask)`);
+  assert.ok(projectRules.length > 0, 'the project should have file rules to mirror');
+  assert.deepEqual(permissions.deny, [...projectRules.map(userLevel), ...OWN_PLACES, 'Cd'], `${where}: the deny list should be the project's file rules written with //**/, then the guard's own two places, then Cd`);
+}
+
+// Both registrations of the guard: one entry each, the installed copy by its
+// full path in the user's own .claude folder, failing closed.
+function assertUserGuard(hooks, where) {
+  assert.deepEqual(Object.keys(hooks ?? {}).sort(), ['PreToolUse', 'UserPromptSubmit'], `${where}: hooks should register UserPromptSubmit and PreToolUse, and nothing else`);
+  for (const event of ['UserPromptSubmit', 'PreToolUse']) {
+    const entries = hooks[event];
+    assert.ok(Array.isArray(entries) && entries.length === 1, `${where}: ${event} should have one entry`);
+    const handlers = entries[0]?.hooks;
+    assert.ok(Array.isArray(handlers) && handlers.length === 1, `${where}: ${event} should run one hook`);
+    const [hook] = handlers;
+    // No other key: "async" would take the block away, "if" would narrow it.
+    assert.deepEqual(Object.keys(hook ?? {}).sort(), ['args', 'command', 'onFailure', 'timeout', 'type'], `${where}: ${event} hook keys`);
+    assert.equal(hook.type, 'command', `${where}: ${event} type`);
+    assert.equal(hook.command, 'node', `${where}: ${event} command`);
+    assert.ok(Array.isArray(hook.args) && hook.args.length === 1, `${where}: ${event} should pass one argument`);
+    // The copy in the user's own folder, never a file inside a repo: a
+    // branch could change that one.
+    assert.match(hook.args[0], /^[A-Z]:\/Users\/[^/$]+\/\.claude\/hooks\/session-root-guard\.mjs$/, `${where}: ${event} should run the installed copy of ${USER_GUARD} by its full path`);
+    assert.equal(hook.onFailure, 'block', `${where}: ${event} should have onFailure set to block`);
+    assert.equal(hook.timeout, TIMEOUT_SECONDS, `${where}: ${event} should have a timeout of ${TIMEOUT_SECONDS}`);
+  }
+  // Every tool. UserPromptSubmit takes no matcher.
+  assert.deepEqual(Object.keys(hooks.PreToolUse[0]).sort(), ['hooks', 'matcher'], `${where}: PreToolUse entry keys`);
+  assert.equal(hooks.PreToolUse[0].matcher, '*', `${where}: PreToolUse should match every tool`);
+  assert.deepEqual(Object.keys(hooks.UserPromptSubmit[0]), ['hooks'], `${where}: UserPromptSubmit entry keys`);
+}
+
+test('the user settings snippet denies the project\'s env and key files in every folder, and registers the guard', () => {
+  const snippet = JSON.parse(readFileSync(SNIPPET, 'utf8'));
+  const project = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+  assert.deepEqual(Object.keys(snippet).sort(), ['hooks', 'permissions'], 'the snippet should hold permissions and hooks, and nothing else');
+  assertUserDeny(snippet.permissions, projectFileRules(project), 'the snippet');
+  assertUserGuard(snippet.hooks, 'the snippet');
+  assert.ok(existsSync(path.join(HOOKS_DIR, USER_GUARD)), `${USER_GUARD} should exist next to this test`);
+});
+
+test('the user deny check fails when a rule is missing, loose or joined by an allow', () => {
+  const project = ['Read(/**/.env)', 'Edit(/**/*.key)'];
+  const own = ['Edit(~/.claude/settings.json)', 'Edit(~/.claude/hooks/**)'];
+  const good = { deny: ['Read(//**/.env)', 'Edit(//**/*.key)', ...own, 'Cd'] };
+  assertUserDeny(good, project, 'sample');
+
+  const check = (permissions) => () => assertUserDeny(permissions, project, 'sample');
+  assert.throws(check(undefined), /a deny list and nothing else/);
+  assert.throws(check({ ...good, allow: [] }), /a deny list and nothing else/);
+  assert.throws(check({ ...good, ask: [] }), /a deny list and nothing else/);
+  // A rule dropped.
+  assert.throws(check({ deny: ['Read(//**/.env)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
+  // One slash: in user settings that starts at ~/.claude, not in a project.
+  assert.throws(check({ deny: ['Read(/**/.env)', 'Edit(//**/*.key)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
+  // No slash: that misses an env file in a parent folder.
+  assert.throws(check({ deny: ['Read(.env)', 'Edit(//**/*.key)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
+  // No Cd.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', ...own] }), /written with \/\/\*\*\//);
+  // The guard's own places: the settings file, or the folder of the copy, left open.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[1], 'Cd'] }), /the guard's own two places/);
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[0], 'Cd'] }), /the guard's own two places/);
+  // One slash here would start at ~/.claude/.claude, which is nowhere.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', 'Edit(/settings.json)', own[1], 'Cd'] }), /the guard's own two places/);
+  // The folder rule without ** would cover no file in it.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[0], 'Edit(~/.claude/hooks)', 'Cd'] }), /the guard's own two places/);
+
+  assert.throws(() => projectFileRules({ permissions: { deny: ['Read(/secrets/**)'] } }), /cannot rewrite/);
+  assert.deepEqual(projectFileRules({ permissions: { deny: ['Bash(git push -f *)', 'Read(/**/.env)'] } }), ['Read(/**/.env)']);
+  assert.throws(() => assertUserDeny(good, [], 'sample'), /file rules to mirror/);
+});
+
+test('the user guard check fails when a registration is missing, narrowed or does not fail closed', () => {
+  const hook = { type: 'command', command: 'node', args: ['C:/Users/sample/.claude/hooks/session-root-guard.mjs'], timeout: 30, onFailure: 'block' };
+  const good = { UserPromptSubmit: [{ hooks: [hook] }], PreToolUse: [{ matcher: '*', hooks: [hook] }] };
+  assertUserGuard(good, 'sample');
+
+  const check = (hooks) => () => assertUserGuard(hooks, 'sample');
+  const both = (changed) => ({ UserPromptSubmit: [{ hooks: [changed] }], PreToolUse: [{ matcher: '*', hooks: [changed] }] });
+  const without = (key) => Object.fromEntries(Object.entries(hook).filter(([name]) => name !== key));
+
+  assert.throws(check(undefined), /and nothing else/);
+  assert.throws(check({ PreToolUse: good.PreToolUse }), /and nothing else/);
+  assert.throws(check({ UserPromptSubmit: good.UserPromptSubmit }), /and nothing else/);
+  assert.throws(check({ ...good, SessionStart: good.UserPromptSubmit }), /and nothing else/);
+  assert.throws(check({ ...good, PreToolUse: [] }), /PreToolUse should have one entry/);
+  assert.throws(check({ ...good, PreToolUse: [...good.PreToolUse, ...good.PreToolUse] }), /PreToolUse should have one entry/);
+  assert.throws(check({ ...good, UserPromptSubmit: [{ hooks: [] }] }), /UserPromptSubmit should run one hook/);
+  assert.throws(check({ ...good, UserPromptSubmit: [{ hooks: [hook, hook] }] }), /UserPromptSubmit should run one hook/);
+  assert.throws(check({ ...good, PreToolUse: [{ matcher: 'Bash', hooks: [hook] }] }), /should match every tool/);
+  assert.throws(check({ ...good, PreToolUse: [{ matcher: 'Edit|Write', hooks: [hook] }] }), /should match every tool/);
+  assert.throws(check({ ...good, PreToolUse: [{ hooks: [hook] }] }), /PreToolUse entry keys/);
+  assert.throws(check({ ...good, UserPromptSubmit: [{ matcher: '*', hooks: [hook] }] }), /UserPromptSubmit entry keys/);
+
+  assert.throws(check(both(without('onFailure'))), /hook keys/);
+  assert.throws(check(both({ ...hook, onFailure: 'continue' })), /onFailure set to block/);
+  assert.throws(check(both(without('timeout'))), /hook keys/);
+  assert.throws(check(both({ ...hook, timeout: 10 })), /timeout of 30/);
+  assert.throws(check(both({ ...hook, async: true })), /hook keys/);
+  assert.throws(check(both({ ...hook, if: 'Bash(git *)' })), /hook keys/);
+  assert.throws(check(both({ ...hook, type: 'prompt' })), /UserPromptSubmit type/);
+  assert.throws(check(both({ ...hook, command: 'echo' })), /UserPromptSubmit command/);
+  assert.throws(check(both({ ...hook, args: [] })), /should pass one argument/);
+  for (const elsewhere of [
+    '${CLAUDE_PROJECT_DIR}/.claude/hooks/session-root-guard.mjs',
+    'C:/Users/sample/Dev/ZTAI/.claude/hooks/session-root-guard.mjs',
+    'C:/Users/sample/.claude/hooks/other.mjs',
+    '~/.claude/hooks/session-root-guard.mjs',
+    'C:\\Users\\sample\\.claude\\hooks\\session-root-guard.mjs',
+    '.claude/hooks/session-root-guard.mjs',
+  ]) {
+    assert.throws(check(both({ ...hook, args: [elsewhere] })), /installed copy/, elsewhere);
+  }
+
+  // One event fails closed and the other does not: still refused.
+  assert.throws(
+    check({ ...good, PreToolUse: [{ matcher: '*', hooks: [{ ...hook, onFailure: 'continue' }] }] }),
+    /PreToolUse should have onFailure set to block/,
+  );
+  assert.throws(
+    check({ ...good, UserPromptSubmit: [{ hooks: [{ ...hook, onFailure: 'continue' }] }] }),
+    /UserPromptSubmit should have onFailure set to block/,
+  );
 });

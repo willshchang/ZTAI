@@ -45,13 +45,19 @@ function output(failed: number, names: readonly string[] = []): string {
 
 test('the reporter is named, for every suite', () => {
   assert.deepEqual(testArgs('engine'), ['--test', '--test-reporter=spec', 'test/**/*.test.ts']);
-  assert.deepEqual(testArgs('hooks'), ['--test', '--test-reporter=spec', '.githooks/git-hooks.test.mjs']);
+  assert.deepEqual(testArgs('hooks'), [
+    '--test',
+    '--test-reporter=spec',
+    '.githooks/git-hooks.test.mjs',
+    '.github/scripts/changed-files.test.mjs',
+  ]);
   assert.deepEqual(testArgs('claude-hooks'), [
     '--test',
     '--test-reporter=spec',
     '.claude/hooks/protect-paths.test.mjs',
     '.claude/hooks/verifier-commands.test.mjs',
     '.claude/hooks/hook-registration.test.mjs',
+    '.claude/hooks/session-root-guard.test.mjs',
   ]);
   assert.equal(suiteFolder('engine'), 'engine');
   assert.equal(suiteFolder('hooks'), '.');
@@ -62,8 +68,13 @@ test('a file is checked by the suite that covers it', () => {
   assert.equal(suiteOf('engine/src/policy/base.ts'), 'engine');
   assert.equal(suiteOf('eslint.config.mjs'), 'engine');
   assert.equal(suiteOf('.githooks/pre-commit'), 'hooks');
+  // The CI check on changed files is tested with the git hooks.
+  assert.equal(suiteOf('.github/workflows/ci.yml'), 'hooks');
+  assert.equal(suiteOf('.github/scripts/changed-files.mjs'), 'hooks');
   assert.equal(suiteOf('.claude/hooks/verifier-commands.mjs'), 'claude-hooks');
+  assert.equal(suiteOf('.claude/hooks/session-root-guard.mjs'), 'claude-hooks');
   assert.equal(suiteOf('.claude/settings.json'), 'claude-hooks');
+  assert.equal(suiteOf('.claude/user-settings.snippet.json'), 'claude-hooks');
   assert.equal(suiteOf('.claude/agents/verifier.md'), 'claude-hooks');
   // Every test file a hook suite runs is copied into the working copy.
   for (const suite of ['hooks', 'claude-hooks'] as const) {
@@ -279,7 +290,8 @@ test('an entry may only touch the engine or a named extra file', () => {
   for (const file of [
     'package.json',
     'package-lock.json',
-    '.github/workflows/ci.yml',
+    '.github/dependabot.yml',
+    '.github/scripts/other.mjs',
     '.claude/settings.local.json',
     '.claude/hooks/other.mjs',
     '.githooks/other',

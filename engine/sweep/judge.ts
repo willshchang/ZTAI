@@ -9,31 +9,39 @@ export const EXTRA_FILES: readonly string[] = [
   '.githooks/pre-commit',
   '.githooks/pre-push',
   '.githooks/git-hooks.test.mjs',
+  '.github/workflows/ci.yml',
+  '.github/scripts/changed-files.mjs',
+  '.github/scripts/changed-files.test.mjs',
   '.claude/hooks/protect-paths.mjs',
   '.claude/hooks/protect-paths.test.mjs',
   '.claude/hooks/verifier-commands.mjs',
   '.claude/hooks/verifier-rewrite.mjs',
   '.claude/hooks/verifier-commands.test.mjs',
   '.claude/hooks/hook-registration.test.mjs',
+  '.claude/hooks/session-root-guard.mjs',
+  '.claude/hooks/session-root-guard.test.mjs',
   '.claude/settings.json',
+  '.claude/user-settings.snippet.json',
   '.claude/agents/verifier.md',
 ];
 
 // Which tests a mutation is checked against: the engine's, the git hooks'
-// (.githooks/), or the Claude Code hooks' (.claude/).
+// together with the CI check on changed files (.githooks/ and .github/), or
+// the Claude Code hooks' (.claude/).
 export type Suite = 'engine' | 'hooks' | 'claude-hooks';
 
 // The test files of each suite that is not the engine.
-const GIT_HOOK_TESTS = ['.githooks/git-hooks.test.mjs'];
+const GIT_HOOK_TESTS = ['.githooks/git-hooks.test.mjs', '.github/scripts/changed-files.test.mjs'];
 const CLAUDE_HOOK_TESTS = [
   '.claude/hooks/protect-paths.test.mjs',
   '.claude/hooks/verifier-commands.test.mjs',
   '.claude/hooks/hook-registration.test.mjs',
+  '.claude/hooks/session-root-guard.test.mjs',
 ];
 
 // The suite whose tests cover a file.
 export function suiteOf(file: string): Suite {
-  if (file.startsWith('.githooks/')) return 'hooks';
+  if (file.startsWith('.githooks/') || file.startsWith('.github/')) return 'hooks';
   if (file.startsWith('.claude/')) return 'claude-hooks';
   return 'engine';
 }

@@ -14,9 +14,13 @@ From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
-- `npm run test:hooks`: the three hook tests above, plus `.githooks/git-hooks.test.mjs`, the checks for the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets). CI runs this as one step
+- `npm run test:hooks`: the three hook tests above, plus three more files. CI runs this as one step
+  - `.claude/hooks/session-root-guard.test.mjs`: the user-level guard that refuses a session opened below the repo root
+  - `.githooks/git-hooks.test.mjs`: the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets)
+  - `.github/scripts/changed-files.test.mjs`: the CI check on the files a PR changes
+  - Some cases run on one system only and are reported as skipped on the other: on Windows 1 (file permissions), on Linux 6 (Windows path forms). CI is Linux, so the Windows path forms are proven only by running this on Windows
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks (`.githooks/`) and the Claude Code hooks (`.claude/`). About 30 to 35 minutes on this machine (the Claude Code hook entries take 10 to 15 seconds each). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks together with the CI check on changed files (`.githooks/` and `.github/`), and the Claude Code hooks (`.claude/`). About 55 minutes on this machine (the Claude Code hook entries take about 19 seconds each, and there are 119 of them). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -37,7 +41,7 @@ From the repo root:
 - Small PRs, one change each, on a branch off an up-to-date `main`. Will merges.
 
 ## Never
-- Change a guard file (`.claude/`, `.githooks/`, `.github/`, `package.json`) with anything but the Edit tool. The ask rules cover the Edit tool only, so a shell command or a script that writes one of these files skips Will's prompt.
+- Change a guard file (`.claude/`, `.githooks/`, `.github/`, `package.json`) with anything but the Edit tool, or the Write tool for a new file. The ask rules cover Claude's file tools only (the permissions docs: "`Edit` rules apply to all built-in tools that edit files"), so a shell command or a script that writes one of these files skips Will's prompt.
 - Read or edit `.env`, `.env.*` or key files (`*.pem`, `*.key`, `*.pfx`, `*.p12`). Ask Will for a safe view instead (names only, values redacted).
 - Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
@@ -47,7 +51,11 @@ The permission rules in `.claude/settings.json` match the command text and are n
 
 Both Claude Code hooks (`protect-paths` and the verifier's) are set to fail closed with `"onFailure": "block"` and a 30 second timeout: a hook that can't start, crashes, times out or prints output Claude Code can't read blocks the tool call. Older versions don't support it (requires v2.1.295 or later). If every Edit is blocked with "blocking because onFailure", the hook itself is broken (a moved file, or `node` missing from `PATH`): fix that, don't remove the setting.
 
-Open Claude Code at the repo root, never in a subfolder such as `engine/`. If your session's folder is not the repo root, stop and tell Will. A session opened in a subfolder does not load `.claude/settings.json`, so the path hook, the deny rules and the ask rules are absent there (the permissions docs: "no parent-directory fallback"; seen on 2026-10-13, when a lock file was written with no block). The verifier fails closed in such a session; nothing else does. Threat row B12.
+Open Claude Code at the repo root, never in a subfolder such as `engine/`. If your session's folder is not the repo root, stop and tell Will. A session opened in a subfolder does not load `.claude/settings.json`, so the path hook, the deny rules and the ask rules are absent there (the permissions docs: "no parent-directory fallback"; seen on 2026-10-13, when a lock file was written with no block). The verifier fails closed in such a session; nothing else in the repo does. Threat row B12.
+
+Two things stand behind that rule since M1-4 follow-up (#14). Neither replaces it.
+- **On Will's machine,** his user settings refuse a session opened below the root of a repo that has its own `.claude/settings.json`, and deny reads and edits of env and key files in every folder. The script and the lines to paste live here (`.claude/hooks/session-root-guard.mjs`, `.claude/user-settings.snippet.json`); what runs is a copy in `~/.claude/hooks/`. Install, check and undo: `docs/user-level-guard.md`. Another machine has none of it.
+- **In CI,** the `changes` job runs on every PR. A lock file changed with no `package.json` change in its own folder or below it fails the job. Every guard file the PR touches is listed, in a warning per file and in the job summary, and the job stays green: the list says which files to read, not how they were changed. The CI list is wider than the list under "Never": `.claude/` at any depth, every `package.json`, and also `eslint.config.mjs` and `.gitignore`, which have no ask rule.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.
@@ -63,3 +71,4 @@ Open Claude Code at the repo root, never in a subfolder such as `engine/`. If yo
 - TypeScript is pinned to `~6.0` because `typescript-eslint` does not support TypeScript 7 yet. Don't bump it, and don't copy TypeScript 7 settings from the lab repo.
 - Committing without checking the branch. The working tree is shared with Will's own terminal, and it can be switched under a running session (it happened right after a merge: two commits landed on local `main`). Check `git branch --show-current` in the same command as every commit. The pre-commit hook now refuses a commit on `main`, but only in a clone where the hooks path is set, and it does not catch a commit on the wrong feature branch.
 - A Bash rule such as `git commit * --no-verify*` does not match `git commit --no-verify`: the space before the flag is part of the rule. Check a new rule against the wildcard table in the permissions docs.
+- Feeding a hook by hand through a pipe. PowerShell can put a byte order mark in front of a string it pipes to a program, and the Bash tool turns `\\` into `\`. Either way a hook that reads JSON from stdin gets input that is not valid JSON and refuses it, which says nothing about the case being tried. Start the hook from `node` with `spawnSync` and its `input` option (the lines are in `docs/user-level-guard.md`), or write the paths with forward slashes.
