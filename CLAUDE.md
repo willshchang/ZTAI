@@ -55,7 +55,7 @@ Open Claude Code at the repo root, never in a subfolder such as `engine/`. If yo
 
 Two things stand behind that rule since M1-4 follow-up (#14). Neither replaces it.
 - **On Will's machine,** his user settings refuse a session opened below the root of a repo that has its own `.claude/settings.json`, and deny reads and edits of env and key files in every folder. The script and the lines to paste live here (`.claude/hooks/session-root-guard.mjs`, `.claude/user-settings.snippet.json`); what runs is a copy in `~/.claude/hooks/`. Install, check and undo: `docs/user-level-guard.md`. Another machine has none of it.
-- **In CI,** the `changes` job runs on every PR. A lock file changed with no `package.json` change in its own folder or below it fails the job. Every guard file the PR touches is listed, in a warning per file and in the job summary, and the job stays green: the list says which files to read, not how they were changed.
+- **In CI,** the `changes` job runs on every PR. A lock file changed with no `package.json` change in its own folder or below it fails the job. Every guard file the PR touches is listed, in a warning per file and in the job summary, and the job stays green: the list says which files to read, not how they were changed. The CI list is wider than the list under "Never": `.claude/` at any depth, every `package.json`, and also `eslint.config.mjs` and `.gitignore`, which have no ask rule.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

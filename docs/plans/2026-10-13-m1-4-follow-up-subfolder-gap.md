@@ -210,6 +210,8 @@ The two hashes must match.
       "Edit(//**/*.key)",
       "Edit(//**/*.pfx)",
       "Edit(//**/*.p12)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/hooks/**)",
       "Cd"
     ],
 ```
@@ -402,6 +404,7 @@ Tests never touch a real `.env`. The guard tests build folders under the system 
 - A session opened above the root (finding 3).
 - The guard judges the folder the session started in. It does not follow Claude's `cd`.
 - The guard reads the folder as it is written. A junction, a symlink or a `subst` drive that points into a subfolder is not followed, so a session opened through one passes. Noticed after the review; resolving the real path was weighed and left out, because Node's real-path call fails on some virtual drives and a failure here would block every session in such a folder.
+- A stray `.git` (folder or file) in a subfolder makes that subfolder look like a repo root, so the guard passes a session opened there. It can't arrive by commit.
 - Read deny rules do not stop a script that opens the file itself, or `grep -r` over the folder.
 - The CI job's workflow file comes from the PR, so a PR can change how the check is run. The script itself comes from the base branch. A PR that removes the job shows only as a missing line in the checks list.
 - The lock rule can't tell `npm install` from a hand edit that comes with a manifest change. `npm ci` in the `check` job is the second net: it fails when the lock and the manifests disagree.
@@ -461,5 +464,16 @@ Kept current as the build goes.
   - That run had 10 warnings (8 files, the line that names them all, the fallback notice). GitHub shows a limited number of annotations for one step; the number was not checked against the docs. This is why the line that names every file comes first and the job summary holds the full table.
 
 **The full sweep** (at `f36dfaa`, the same code as `f0fe3bb`; every commit after it changes docs only): 457 mutations, 457 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.8 s (engine), 4.2 s (hooks), 19.0 s (claude-hooks). It took 55 minutes 15 seconds, against 34 before this PR: 36 of the 75 new entries run the Claude Code hook tests, at about 19 seconds each. `CLAUDE.md` now says about 55 minutes. It was started before the hands-on step so the two overlap; if the live checks change any code, it is run again.
+
+**After the reviewer's Linux run** (aligned with Will on 2026-10-13). The reviewer's run was clean: 471 and 190 tests, 0 fail, and 75 of 75 D entries caught on Linux. Three changes before the hands-on step:
+
+- **The guard's own two places are denied in user settings:** `Edit(~/.claude/settings.json)` and `Edit(~/.claude/hooks/**)`, in the snippet, its test and the Stage A paste (two more lines).
+  - What Claude Code already protects there, from the permission-modes docs, "Protected paths" (https://code.claude.com/docs/en/permission-modes#protected-paths): `.claude` is in the list of protected directories, and the page names `~/.claude/` in the prompt it describes. "Writes to a small set of paths are never auto-approved, except in `bypassPermissions` mode and in interactive terminal sessions in plan mode with bypass permissions available." By mode: `default` and `acceptEdits` "Prompted", `auto` "Routed to the classifier", `dontAsk` "Denied", `bypassPermissions` "Allowed". And an allow rule can't open it: "`permissions.allow` rules in settings files do not pre-approve protected-path writes."
+  - So today a write there is asked about, not refused, and in two cases it goes through with no question to Will (the classifier approves it; bypass mode). The deny rules refuse it.
+  - Not covered: a shell command that writes the file. Not tested: that Claude Code's own saving of a "don't ask again" rule to user settings still works with the rule in place, and that a deny rule holds in `bypassPermissions` mode.
+  - Side effect: Claude can no longer edit those two places for Will, even when asked.
+- **A new limit, in B12 and `docs/user-level-guard.md`:** a stray `.git` (folder or file) in a subfolder makes that subfolder look like a repo root, so the guard passes it. It can't arrive by commit, because git does not track a `.git` entry.
+- **`eslint.config.mjs` and `.gitignore` are guard files in the CI list,** at any depth, like `package.json`. They have no ask rule, so for them the CI list is the only flag. `CLAUDE.md` says the CI list is wider than the list under "Never".
+- **Sweep:** D29, D32, D47 and D48 follow the changed lines; five new entries, D76 to D80. Round D is now 80 entries and the list has 462. Hook tests: 191 on Windows.
 
 **Still to do, with Will:** the install in his user settings and live checks A1 to E, which he does after the reviews. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), and the PR marked ready.

@@ -16,6 +16,13 @@ Your own settings file, `~/.claude/settings.json`, loads in every session whatev
 1. **Deny rules** for env and key files, written so they hold in every folder on every drive.
 2. **A guard** that refuses a session opened below the root of a repo that has its own `.claude/settings.json`. It is one script, registered on two events: `UserPromptSubmit` (your prompt is refused before Claude sees it, and you are told why) and `PreToolUse` (every tool call is refused).
 
+A third thing goes with them: **two deny rules on the guard's own places**, `Edit(~/.claude/settings.json)` (the file that registers it) and `Edit(~/.claude/hooks/**)` (the copy that runs).
+
+- What Claude Code already does there: `.claude`, the one in your home folder included, is a protected path. A write to it is prompted in the default and `acceptEdits` modes, goes to the classifier in auto mode, and is allowed in `bypassPermissions` mode (https://code.claude.com/docs/en/permission-modes#protected-paths).
+- What the two rules add: the write is refused, not asked about.
+- What they don't cover: a shell command that writes the file. And Claude Code saving a "don't ask again" rule to your settings is not an edit by Claude, so it is not refused (not tested).
+- Side effect: you edit these two places yourself, by hand. Claude can't do it for you, even when you ask.
+
 The script is `.claude/hooks/session-root-guard.mjs`. The lines to paste are in `.claude/user-settings.snippet.json`. Both are tested in this repo (`npm run test:hooks`). What runs on your machine is a **copy** of the script in `~/.claude/hooks/`, so a branch that edits the repo's file can't change the guard under you.
 
 On Windows, `~/.claude` is `%USERPROFILE%\.claude`.
@@ -28,6 +35,7 @@ On Windows, `~/.claude` is `%USERPROFILE%\.claude`.
 - A session opened **above** a repo root (in `Dev\`, say) is not below any root, so the guard passes it. The deny rules still hold there.
 - A settings file in a subfolder (`engine/.claude/settings.json`) with `"disableAllHooks": true` switches the guard off for a session opened there. CI lists such a file once it is in a pull request.
 - The guard judges the folder the session started in, as it is written. It does not follow Claude's `cd`, and it does not follow a junction, a symlink or a `subst` drive that points into a subfolder.
+- **A stray `.git` in a subfolder makes that subfolder look like a repo root.** A folder or a file named `.git` in `engine/` and the guard passes a session opened there, though none of the repo's settings load. Git does not track a `.git` entry, so one can't arrive by commit or through a pull request. It can only be written on the machine.
 - The deny rules cover Claude's file tools, `@` mentions and the file open in the editor. They do not stop a script that opens the file itself, or `grep -r` over the folder.
 - The deny rules apply in every project on the machine. Any `.env.*` (so `.env.example` too), `*.pem`, `*.key`, `*.pfx` and `*.p12` becomes unreadable to Claude's file tools everywhere, and there is no way to carve one out.
 - `"Cd"` in the deny list turns the `/cd` command off everywhere. `/cd engine` from a root session is a second way into a subfolder, and a hook can't see it.
