@@ -13,6 +13,8 @@
       "Edit(//**/*.key)",
       "Edit(//**/*.pfx)",
       "Edit(//**/*.p12)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/hooks/**)",
       "Cd"
     ]
   },

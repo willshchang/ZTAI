@@ -6,7 +6,8 @@
 //    fails: a lock file changes through the package manager, together with
 //    its package.json, and never by hand.
 // 2. Guard files. A change under .claude/ (at any depth), .githooks/ or
-//    .github/, or to a package.json, is listed: one warning per file and a
+//    .github/, or to a package.json, an eslint.config.mjs or a .gitignore,
+//    is listed: one warning per file and a
 //    table in the job summary. The job stays green. The list tells the owner
 //    which files to read before merging. It cannot tell how they were changed.
 //
@@ -115,15 +116,21 @@ export function lockProblems(changes) {
     .filter((change) => !manifests.some((manifest) => manifest.startsWith(folderOf(change.file))));
 }
 
+// Files that are guard files by their name, at any depth. A workspace's
+// package.json decides what npm test runs. eslint.config.mjs holds the lint
+// rules that keep policy pure and the type policies behind the base rules.
+// A .gitignore decides which files stay out of a commit, env and key files
+// among them, and one in a subfolder can turn a rule of the root's around.
+const GUARD_NAMES = [MANIFEST, 'eslint.config.mjs', '.gitignore'];
+
 // The guard paths of CLAUDE.md, a little wider: .claude at any depth (a
-// nested settings file can switch a user-level hook off), and every
-// package.json (a workspace's scripts decide what npm test runs). Case is
-// ignored, as for lock files.
+// nested settings file can switch a user-level hook off), and the names
+// above. Case is ignored, as for lock files.
 export function isGuardFile(file) {
   const segments = segmentsOf(file.toLowerCase());
   if (segments.includes('.claude')) return true;
   if (segments[0] === '.githooks' || segments[0] === '.github') return true;
-  return segments[segments.length - 1] === MANIFEST;
+  return GUARD_NAMES.includes(segments[segments.length - 1]);
 }
 
 // A workflow command is one line of the form ::name key=value::message. A

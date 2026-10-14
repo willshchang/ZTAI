@@ -226,12 +226,19 @@ function projectFileRules(settings) {
   return rules;
 }
 
+// The guard's own two places: the file that registers it and the folder that
+// holds the copy that runs. Claude Code already asks before a write under
+// ~/.claude in the modes that prompt; a deny rule refuses it in every mode.
+// https://code.claude.com/docs/en/permission-modes#protected-paths
+const OWN_PLACES = ['Edit(~/.claude/settings.json)', 'Edit(~/.claude/hooks/**)'];
+
 // The deny list for user settings: every file rule of the project, in every
-// folder, and Cd, which turns off /cd (a second way into a subfolder).
+// folder; the guard's own two places; and Cd, which turns off /cd (a second
+// way into a subfolder).
 function assertUserDeny(permissions, projectRules, where) {
   assert.deepEqual(Object.keys(permissions ?? {}), ['deny'], `${where}: permissions should hold a deny list and nothing else (no allow, no ask)`);
   assert.ok(projectRules.length > 0, 'the project should have file rules to mirror');
-  assert.deepEqual(permissions.deny, [...projectRules.map(userLevel), 'Cd'], `${where}: the deny list should be the project's file rules written with //**/, then Cd`);
+  assert.deepEqual(permissions.deny, [...projectRules.map(userLevel), ...OWN_PLACES, 'Cd'], `${where}: the deny list should be the project's file rules written with //**/, then the guard's own two places, then Cd`);
 }
 
 // Both registrations of the guard: one entry each, the installed copy by its
@@ -272,7 +279,8 @@ test('the user settings snippet denies the project\'s env and key files in every
 
 test('the user deny check fails when a rule is missing, loose or joined by an allow', () => {
   const project = ['Read(/**/.env)', 'Edit(/**/*.key)'];
-  const good = { deny: ['Read(//**/.env)', 'Edit(//**/*.key)', 'Cd'] };
+  const own = ['Edit(~/.claude/settings.json)', 'Edit(~/.claude/hooks/**)'];
+  const good = { deny: ['Read(//**/.env)', 'Edit(//**/*.key)', ...own, 'Cd'] };
   assertUserDeny(good, project, 'sample');
 
   const check = (permissions) => () => assertUserDeny(permissions, project, 'sample');
@@ -280,13 +288,20 @@ test('the user deny check fails when a rule is missing, loose or joined by an al
   assert.throws(check({ ...good, allow: [] }), /a deny list and nothing else/);
   assert.throws(check({ ...good, ask: [] }), /a deny list and nothing else/);
   // A rule dropped.
-  assert.throws(check({ deny: ['Read(//**/.env)', 'Cd'] }), /written with \/\/\*\*\//);
+  assert.throws(check({ deny: ['Read(//**/.env)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
   // One slash: in user settings that starts at ~/.claude, not in a project.
-  assert.throws(check({ deny: ['Read(/**/.env)', 'Edit(//**/*.key)', 'Cd'] }), /written with \/\/\*\*\//);
+  assert.throws(check({ deny: ['Read(/**/.env)', 'Edit(//**/*.key)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
   // No slash: that misses an env file in a parent folder.
-  assert.throws(check({ deny: ['Read(.env)', 'Edit(//**/*.key)', 'Cd'] }), /written with \/\/\*\*\//);
+  assert.throws(check({ deny: ['Read(.env)', 'Edit(//**/*.key)', ...own, 'Cd'] }), /written with \/\/\*\*\//);
   // No Cd.
-  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)'] }), /written with \/\/\*\*\//);
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', ...own] }), /written with \/\/\*\*\//);
+  // The guard's own places: the settings file, or the folder of the copy, left open.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[1], 'Cd'] }), /the guard's own two places/);
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[0], 'Cd'] }), /the guard's own two places/);
+  // One slash here would start at ~/.claude/.claude, which is nowhere.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', 'Edit(/settings.json)', own[1], 'Cd'] }), /the guard's own two places/);
+  // The folder rule without ** would cover no file in it.
+  assert.throws(check({ deny: ['Read(//**/.env)', 'Edit(//**/*.key)', own[0], 'Edit(~/.claude/hooks)', 'Cd'] }), /the guard's own two places/);
 
   assert.throws(() => projectFileRules({ permissions: { deny: ['Read(/secrets/**)'] } }), /cannot rewrite/);
   assert.deepEqual(projectFileRules({ permissions: { deny: ['Bash(git push -f *)', 'Read(/**/.env)'] } }), ['Read(/**/.env)']);

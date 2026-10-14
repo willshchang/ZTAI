@@ -180,6 +180,17 @@ test('guard files: each guard path is listed', () => {
   }
 });
 
+test('guard files: the lint config and a .gitignore are listed, at the root and below it', () => {
+  for (const file of ['eslint.config.mjs', 'engine/eslint.config.mjs', '.gitignore', 'engine/.gitignore', 'apps/req/src/.gitignore', 'ESLint.Config.mjs', '.GitIgnore']) {
+    assert.equal(isGuardFile(file), true, file);
+  }
+  for (const file of ['eslint.config.mjs.bak', 'eslint.config.js', 'my-eslint.config.mjs', '.gitignore.old', '.gitattributes', 'docs/gitignore', '.gitignore/readme.md']) {
+    assert.equal(isGuardFile(file), false, file);
+  }
+  const { lines } = report(changesOf([['M', 'eslint.config.mjs'], ['M', '.gitignore']]));
+  assert.match(lines[0], /^::warning title=Guard files changed::2 guard files changed in this pull request: eslint\.config\.mjs, \.gitignore\./);
+});
+
 test('guard files: a nested .claude folder is listed too', () => {
   for (const file of ['engine/.claude/settings.json', 'apps/req/.claude/hooks/x.mjs', 'a/b/c/.claude/d']) {
     assert.equal(isGuardFile(file), true, file);
