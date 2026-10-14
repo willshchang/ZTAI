@@ -476,4 +476,6 @@ Kept current as the build goes.
 - **`eslint.config.mjs` and `.gitignore` are guard files in the CI list,** at any depth, like `package.json`. They have no ask rule, so for them the CI list is the only flag. `CLAUDE.md` says the CI list is wider than the list under "Never".
 - **Sweep:** D29, D32, D47 and D48 follow the changed lines; five new entries, D76 to D80. Round D is now 80 entries and the list has 462. Hook tests: 191 on Windows.
 
+**The second full sweep** (at `4843068`, the same code as `69d6de3`; the commit after it changes docs only): 462 mutations, 462 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.9 s (engine), 4.3 s (hooks), 18.9 s (claude-hooks). 53 minutes 17 seconds. The first full sweep (457 entries, at `f36dfaa`) is superseded. CI on `4843068`, Linux: all three jobs passed, 471 engine tests, 191 hook tests (185 pass, 6 skipped).
+
 **Still to do, with Will:** the install in his user settings and live checks A1 to E, which he does after the reviews. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), and the PR marked ready.
