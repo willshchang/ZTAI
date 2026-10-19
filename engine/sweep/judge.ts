@@ -20,9 +20,15 @@ export const EXTRA_FILES: readonly string[] = [
   '.claude/hooks/hook-registration.test.mjs',
   '.claude/hooks/session-root-guard.mjs',
   '.claude/hooks/session-root-guard.test.mjs',
+  '.claude/hooks/project-skills.test.mjs',
   '.claude/settings.json',
   '.claude/user-settings.snippet.json',
   '.claude/agents/verifier.md',
+  // The skills test reads these; the copy needs them or its baseline fails.
+  '.claude/skills/claims-match-proof/SKILL.md',
+  '.claude/skills/read-once/SKILL.md',
+  '.claude/skills/refuse-unreadable/SKILL.md',
+  '.claude/skills/test-proves-control/SKILL.md',
 ];
 
 // Which tests a mutation is checked against: the engine's, the git hooks'
@@ -37,6 +43,7 @@ const CLAUDE_HOOK_TESTS = [
   '.claude/hooks/verifier-commands.test.mjs',
   '.claude/hooks/hook-registration.test.mjs',
   '.claude/hooks/session-root-guard.test.mjs',
+  '.claude/hooks/project-skills.test.mjs',
 ];
 
 // The suite whose tests cover a file.
