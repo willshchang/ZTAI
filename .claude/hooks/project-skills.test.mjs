@@ -93,6 +93,8 @@ function checkSkillText(text, folder) {
 // symlink or a junction) that holds one real file, SKILL.md. Returns the
 // names of the skills it read.
 function checkSkillsFolder(dir) {
+  // readdirSync follows a link, so the folder itself is checked first.
+  assert.ok(lstatSync(dir).isDirectory(), 'the skills folder should be a real folder, not a link');
   const found = [];
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
@@ -109,8 +111,11 @@ function checkSkillsFolder(dir) {
 // Places outside the root .claude/skills that Claude Code also reads skills
 // or commands from: a .claude/skills folder in any subfolder, a
 // .claude/commands folder anywhere, and a .claude that is a link. Case is
-// ignored, as Windows does. Links are not followed.
-const SKIP = new Set(['node_modules', '.git', '.sweep']);
+// ignored, as Windows does. Links are not followed. Not walked: installed
+// packages at any depth; git's own folder and the sweep's copy only at the
+// root, where they are, so a folder of that name further down is walked.
+const SKIP_ANYWHERE = new Set(['node_modules']);
+const SKIP_AT_ROOT = new Set(['.git', '.sweep']);
 
 function otherSkillPlaces(root) {
   const found = [];
@@ -120,7 +125,8 @@ function otherSkillPlaces(root) {
       const shown = path.relative(root, full).split(path.sep).join('/');
       const isClaude = entry.name.toLowerCase() === '.claude';
       if (isClaude && !entry.isDirectory()) found.push(`${shown} (not a real folder)`);
-      if (!entry.isDirectory() || SKIP.has(entry.name)) continue;
+      const skipped = SKIP_ANYWHERE.has(entry.name) || (dir === root && SKIP_AT_ROOT.has(entry.name));
+      if (!entry.isDirectory() || skipped) continue;
       if (isClaude && existsSync(path.join(full, 'commands'))) found.push(`${shown}/commands`);
       if (isClaude && dir !== root && existsSync(path.join(full, 'skills'))) found.push(`${shown}/skills`);
       walk(full);
@@ -258,6 +264,12 @@ test('anything in the skills folder that is not a real folder is refused', () =>
     addSkill(skills, 'Upper', GOOD.replace('name: sample', 'name: Upper'));
     assert.throws(() => checkSkillsFolder(skills), /lower case words joined by -/);
   });
+  // The skills folder itself as a link to a folder of good skills.
+  withTempFolder((dir) => {
+    addSkill(path.join(dir, 'elsewhere'), 'one');
+    linkFolder(path.join(dir, 'elsewhere'), path.join(dir, 'skills'));
+    assert.throws(() => checkSkillsFolder(path.join(dir, 'skills')), /the skills folder should be a real folder, not a link/);
+  });
 });
 
 test('a skill folder that holds anything but SKILL.md is refused', () => {
@@ -308,15 +320,21 @@ test('skills and commands outside the root .claude/skills are found', () => {
     mkdirSync(path.join(root, 'docs', '.CLAUDE', 'skills'), { recursive: true });
     mkdirSync(path.join(root, 'tools'));
     linkFolder(path.join(root, 'engine', '.claude'), path.join(root, 'tools', '.claude'));
-    // Not walked: installed packages, git's own folder, the sweep's copy.
-    for (const skipped of ['node_modules/pkg', '.git', '.sweep']) {
+    // Not walked: installed packages at any depth, git's own folder and the
+    // sweep's copy at the root.
+    for (const skipped of ['node_modules/pkg', 'apps/node_modules/pkg', '.git', '.sweep']) {
       mkdirSync(path.join(root, skipped, '.claude', 'skills'), { recursive: true });
     }
+    // Walked: a folder named .git or .sweep below the root.
+    mkdirSync(path.join(root, 'docs', '.sweep', '.claude', 'commands'), { recursive: true });
+    mkdirSync(path.join(root, 'docs', '.git', '.claude', 'commands'), { recursive: true });
 
     assert.deepEqual(otherSkillPlaces(root).sort(), [
       '.claude/commands',
       'apps/req/.claude/commands',
       'docs/.CLAUDE/skills',
+      'docs/.git/.claude/commands',
+      'docs/.sweep/.claude/commands',
       'engine/.claude/skills',
       'tools/.claude (not a real folder)',
     ]);

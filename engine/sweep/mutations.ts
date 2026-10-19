@@ -3714,8 +3714,8 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "E28",
     file: ".claude/hooks/project-skills.test.mjs",
     what: "skills test: the walk skips the engine folder",
-    find: "const SKIP = new Set(['node_modules', '.git', '.sweep']);",
-    replace: "const SKIP = new Set(['node_modules', '.git', '.sweep', 'engine']);",
+    find: "const SKIP_ANYWHERE = new Set(['node_modules']);",
+    replace: "const SKIP_ANYWHERE = new Set(['node_modules', 'engine']);",
     suite: "claude-hooks",
   },
   // The run-time control: shell lines in skills turned off in settings.
@@ -3741,6 +3741,23 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "registration test: the skill shell setting is no longer required",
     find: "assert.equal(settings?.disableSkillShellExecution, true,",
     replace: "assert.ok(true,",
+    suite: "claude-hooks",
+  },
+  // After the verifier run: the skills folder itself, and the skip list.
+  {
+    id: "E32",
+    file: ".claude/hooks/project-skills.test.mjs",
+    what: "skills test: the skills folder itself may be a link",
+    find: "assert.ok(lstatSync(dir).isDirectory(),",
+    replace: "assert.ok(true,",
+    suite: "claude-hooks",
+  },
+  {
+    id: "E33",
+    file: ".claude/hooks/project-skills.test.mjs",
+    what: "skills test: a folder named .git or .sweep is skipped at any depth",
+    find: "(dir === root && SKIP_AT_ROOT.has(entry.name))",
+    replace: "SKIP_AT_ROOT.has(entry.name)",
     suite: "claude-hooks",
   },
 ];
