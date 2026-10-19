@@ -92,11 +92,32 @@ Kept current as the build goes.
 - **The PR is #18.** The plan commit (`1b296c7`) was made before the number existed, so its subject has no number.
 - **The skills are live in the building session at once.** Right after the four files were written, this session's skill list showed all four with their descriptions, with no restart. That matches the docs (point 8 above), and it is why B14 says a test can't stop a skill being live locally.
 - **The skills are 30 to 34 lines each,** well under the 500-line tip and the 5,000 tokens kept after compaction. `claude plugin validate .claude/skills` on Claude Code 2.1.299: "Validating components in: C:\Users\iwill\Dev\ZTAI\.claude\skills", "Validation passed", exit 0.
-- **The guard test checks one thing more than the plan listed:** a `.claude` in any subfolder that is a link, not a real folder, is reported, since the walk does not follow links and would otherwise not see behind it. One more sample and one more sweep entry (E27).
+- **The guard test checks three things more than the plan listed** (the first draft of this note named only the first; the verifier found the other two):
+  - a `.claude` in any folder that is a link, not a real folder, is reported, since the walk does not follow links and would otherwise not see behind it (sweep entry E27);
+  - a skill folder's name must be lower case words joined by `-` (E19);
+  - `SKILL.md` must be a real file, not a link (E21).
 - **A carriage return and a byte order mark fail as non-ASCII,** not as their own checks: the printable ASCII rule covers both (a Windows line ending in a sample fails with that message). Sweep entry E15 lets a carriage return through on its own.
-- **31 sweep entries, E1 to E31,** against "about 21" in the plan: one per check in the test (28, decision 1 added checks), two for the setting in `.claude/settings.json` (removed, set to `false`) and one for its check in `hook-registration.test.mjs`.
+- **33 sweep entries, E1 to E33,** against "about 21" in the plan: one per check in the test (30, decision 1 added checks, and E32 and E33 came after the verifier run), two for the setting in `.claude/settings.json` (removed, set to `false`) and one for its check in `hook-registration.test.mjs`.
 - **`hook-registration.test.mjs` also changes** (the plan named only the check): a function `assertSkillShellOff`, a test of the real file, a test on samples (missing, `false`, the text `"true"`, `1`, the key in another case), and two lines in its header comment.
-- **`CLAUDE.md` said 119 Claude Code hook entries; `main` had 121.** The two entries added after the reviewer's run in #14 (D76, D77) were not counted. Now 152 of 493.
+- **`CLAUDE.md` said 119 Claude Code hook entries; `main` had 121.** The two entries added after the reviewer's run in #14 (D76, D77) were not counted. Now 154 of 495.
 - **The round E sweep** (`npm run sweep -- E1 ... E31`, at `e1ce1d6`, Windows): 31 mutations, 31 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 16.1 s (claude-hooks); each entry 15.2 to 16.2 s, about 8 minutes in all. Each was first caught by the sample test written for its check; E14 and E16 by the byte order mark sample, which expects the printable ASCII message.
 - **The full sweep was not run** (decision 3). The other 462 entries are unchanged code and unchanged tests. The `claude-hooks` suite now runs one more test file, which can only add failures, and the sweep checks that its baseline passes before any entry, so a new test that failed in the copy would have stopped the run, not made every entry look caught. That is reasoning, not a run. The last full run of the whole list is #14's (462 of 462 at `4843068`).
-- **The two records:** SHA-256 of both sources matched the brief before the copy, and both copies matched after. The four commits they name (`d33812d`, `3e39e64`, `2c98821`, `f008eb0`) exist.
+- **Two skills have an "Also" line beyond their three examples:** `refuse-unreadable` (#14) and `claims-match-proof` (#6, #12). The brief's table named those cases; each is one line with its source, so the three examples stay the body of the skill.
+- **The two records:** SHA-256 of both sources matched the brief before the copy, and both copies matched after. The four commits they name (`d33812d`, `3e39e64`, `2c98821`, `f008eb0`) exist. The committed blobs (`git show HEAD:docs/reviews/PR-15.md | sha256sum`, the same for PR-16) match too.
+- **CI on `ce30e70`, Linux: all three jobs passed.** 471 engine tests; 208 hook tests, 202 pass, 6 skipped (the Windows path cases), so the link samples (a junction on Windows, a symlink on Linux) pass on both systems. The `changes` job listed 8 guard files: the four skills, `project-skills.test.mjs`, `hook-registration.test.mjs`, `.claude/settings.json` and `package.json`. The plan's list had six; the setting and its check came with decision 5.
+
+### After the verifier run
+
+One read-only verifier run at `ce30e70`. It ran typecheck, lint, `npm test` (471) and `npm run test:hooks` (208, 207 pass, 1 skipped), checked every cited commit (19) and plan section, and passed every item. No Important finding. One plan finding (the extra checks, fixed in the note above) and five nits:
+
+1. **B14 left `git switch *` out of the allow rules it names.** Fixed.
+2. **`claims-match-proof` cited the B4 change under the wrong section** of the #13 plan. It is under "After the reviewer's read of `171b607`". Fixed; the commit `e348959` was right.
+3. **"Two or three examples":** two skills have an "Also" line. Kept, see above.
+4. **`.claude/skills` itself was not checked for being a link.** `readdirSync` follows a link, so a skills folder that is a link to good skills elsewhere passed. Fixed: the folder is checked with `lstat` first, with a sample and sweep entry E32.
+5. **`.git` and `.sweep` were skipped at any depth,** so a force-added `docs/.sweep/.claude/commands/` would not be walked. Fixed: those two are skipped at the root only; `node_modules` still at any depth (E28 follows the renamed set). A sample and sweep entry E33.
+
+**Found by the run, not changed here:** the verifier's command hook refused `node --test .claude/hooks/project-skills.test.mjs`, which is not on its list (only the three older `node --test` lines are). The file runs inside `npm run test:hooks`, which is on the list. Adding the line means a change to `verifier-commands.mjs` and its sweep entries, so it is left for Will to decide.
+
+**Round E again, on the final code** (`npm run sweep -- E1 ... E33`, at `922bb9a`, Windows): 33 mutations, 33 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 15.9 s (claude-hooks); each entry 15.2 to 15.9 s, about 9 minutes. E32 was first caught by "anything in the skills folder that is not a real folder is refused", E33 by "skills and commands outside the root .claude/skills are found". This replaces the run at `e1ce1d6` above. Every commit after `922bb9a` changes docs only.
+
+The plan's Changes item 2 still says "the walk skips `node_modules`, `.git` and `.sweep`"; read it with nit 5. Not checked by the verifier, because its hook allows only the test commands: the sweep, `claude plugin validate`, gitleaks and the SHA-256 checks. Those results are this session's, above.
