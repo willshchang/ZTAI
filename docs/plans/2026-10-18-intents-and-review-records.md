@@ -71,3 +71,10 @@ Kept current as the build goes.
   - `intent/README.md`: `37ae542f2dc5bffc2ab2ddf89ca1470faf230c40bd2742b483aeb25440f2c3fa`. It now says Mark 1's intent is the proposal, and that intents start with the next milestone or feature.
   - `docs/reviews/PR-14.md`: `62604241f3b36bbf28481901890f48a67403e734b5bfa85b14d965df47044422`. Its Linux line now gives 191 hook tests (184 pass, 7 skipped, one because the reviewer ran as root) next to CI's 185 pass and 6 skipped.
   - The other seven are unchanged. A first try at the build stopped because the files on disk did not yet match these hashes; the reviewer saved them again and all nine then matched.
+- **The PR is #17.** The plan commit (`6165aeb`) was made before the number existed, so its subject has no number.
+- **The build result** (Windows 11, Node 24.21.0, at `de0ca9f`):
+  - Copy check: 9 of 9 SHA-256 equal, source against the working file and against the committed blob. `git diff --no-index` of each pair prints nothing.
+  - Guard files: the `git diff --stat main -- :/.claude :/.githooks :/.github :/package.json :/eslint.config.mjs :/.gitignore` check prints nothing.
+  - Whole diff against `main`: 13 files, 404 lines added, none removed: the nine copies, this plan, `CLAUDE.md` (+2), `README.md` (+2), `docs/plans/README.md` (+1).
+  - `npm run typecheck` and `npm run lint` clean. `npm test`: 471 pass, 0 fail. `npm run test:hooks`: 191 tests, 190 pass, 0 fail, 1 skipped (the file-permission case). The same counts as after #14.
+- **A wording gap, left for the reviewer:** the new `intent/README.md` says "one per milestone or feature". The `CLAUDE.md` row, the `README.md` row and the `docs/plans/README.md` line say "milestone", as the brief worded them.
