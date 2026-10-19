@@ -7,7 +7,7 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 | Engine | `engine/` | TypeScript on Node 24, run directly (type stripping). Policy, record, executor. From M1 |
 | App | `apps/req/` | ReQ, the Expo app. From M3 |
 | Docs | `docs/` | Proposal (`ReQ_Proposal.md`), `THREAT_MODEL.md`, ADRs in `adr/`, plans in `plans/` |
-| Intents | `intent/` | One intent per milestone, written before its plan |
+| Intents | `intent/` | One intent per milestone or feature, written before its plan |
 | Reviews | `docs/reviews/` | One review record per PR (`PR-<number>.md`), written by the reviewer chat and committed by Claude Code in the PR's fix commit |
 
 ## Commands
