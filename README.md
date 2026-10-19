@@ -14,6 +14,8 @@ To see policy decide, run `npm run demo` from the repo root (after `npm ci`). It
 | Threat model | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
 | Decisions (ADRs) | [docs/adr/](docs/adr/) |
 | Plans, one per milestone or feature | [docs/plans/](docs/plans/) |
+| Intents, one per milestone, written before its plan | [intent/](intent/) |
+| Review records, one per PR | [docs/reviews/](docs/reviews/) |
 
 ## How it's built
 
