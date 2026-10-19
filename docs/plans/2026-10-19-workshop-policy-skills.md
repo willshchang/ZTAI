@@ -1,0 +1,90 @@
+# Plan: Workshop, policy skills
+
+Accepted by Will on 2026-10-19, after the reviewer's read, with option A for decisions 1 to 4 and decision 5 added. A Workshop change, outside the milestone plans. The brief came from the reviewer chat.
+
+- PR title: `Workshop: policy skills`.
+- Branch: `workshop/policy-skills`, off `main` at `f008eb0` (the merge of #16).
+- Intent: none. This is not a milestone.
+
+## Context
+
+Four rules came back across the reviews of #2 to #14: read an input once, refuse what can't be read, a test must prove its control, and say only what is proven. They live in the review records and the drift sections of the plans, so Claude meets them after a review finds the miss. As project skills they load while the code is written. A skill is advisory: where a rule must always hold, a test or a hook is its backstop.
+
+A skill can also loosen the guards, so this PR adds a guard test for the skills folder and a setting that turns off shell lines in skills.
+
+## What the docs say
+
+From the skills page (https://code.claude.com/docs/en/skills), read on 2026-10-19 with Claude Code 2.1.299:
+
+1. Where project skills live: "| Project | `.claude/skills/<skill-name>/SKILL.md` | Sessions in this repository. Commit it so your team gets it too |". That is inside `.claude/`, so every skill file is a guard file.
+2. `allowed-tools`: "Workspace trust doesn't gate this field. Claude Code applies a project skill's `allowed-tools` even in a `-p` run in a folder you've never trusted. A skill can grant itself broad tool access, so review the `allowed-tools` of skills checked into a repository before you run Claude Code there." `hooks`: "Hooks that Claude Code registers when the skill is invoked and keeps running for the rest of the session."
+3. Compaction: "Claude Code re-attaches the most recent invocation of each skill after the summary, keeping the first 5,000 tokens of each. Re-attached skills share a combined budget of 25,000 tokens." Length: "Keep `SKILL.md` under 500 lines."
+4. The validator: "`claude plugin validate .claude/skills` for project skills ... Requires Claude Code v2.1.233 or later."
+5. Shell lines at load: "The `` !`<command>` `` syntax runs shell commands before the skill content is sent to Claude", and a block opened with ```` ```! ```` does the same. "Injected commands never prompt for permission while the skill renders. Claude Code checks each one against your permission rules first." Our allow list holds `git add *`, `git commit *`, `git switch *` and `npm run test*`.
+6. A skill folder as a plugin: "add a `.claude-plugin/plugin.json` to a skill folder and it loads as a plugin named `<name>@skills-dir`, so it can bundle agents, hooks, and MCP servers."
+7. The same frontmatter in two more places: nested `<subdir>/.claude/skills/<skill-name>/SKILL.md` ("A session started above it loads the skill once Claude works on files there"), and `.claude/commands/` ("It supports the same frontmatter except `name` and `paths`").
+8. Live loading: "When you add, edit, or remove a skill under ... the project `.claude/skills/` ... Claude Code picks up the change within the current session, without a restart." A test can't stop a skill being live locally before the tests run.
+9. Frontmatter parsing: "Claude Code reads the frontmatter only when the opening `---` is the file's first line ... If the YAML between the markers doesn't parse, the skill still loads with no fields set."
+10. A skill is advisory: "**Claude skipped a rule that must hold every time**: move the rule into a hook."
+
+From the settings reference (https://code.claude.com/docs/en/settings-reference), for decision 5: `disableSkillShellExecution`: "Turn off inline shell execution for `` !`...` `` and ` ```! ` blocks in skills and custom commands from user, project, plugin, or additional-directory sources. Claude Code replaces each command with `[shell command execution disabled by policy]` instead of running it." "**Scope**: `Any file`. A `true` in managed settings can't be overridden by `false` elsewhere." The legend: "`Project` is `.claude/settings.json` ... `Any file` means all four". "Bundled skills and skills deployed through managed settings are unaffected."
+
+## Changes
+
+1. **Four skills**, `.claude/skills/<name>/SKILL.md`, written with the Write tool: `read-once`, `refuse-unreadable`, `test-proves-control`, `claims-match-proof`. Frontmatter `name` and `description` only. Body: the rule at the top, a checklist, two or three examples with their plan section or commit, the backstop and what it does not cover. Plain words, printable ASCII, well under 500 lines.
+2. **A guard test**, `.claude/hooks/project-skills.test.mjs`, in `npm run test:hooks` (so CI runs it). A strict reader, no YAML package. It fails on:
+   - a frontmatter key other than `name` and `description`;
+   - a frontmatter it can't read: no `---` on line 1, no closing `---`, a blank line, a line that is not `key: value`, a repeated key, a value that starts with a YAML sign or holds `:` or `#`;
+   - `name` missing or not the folder's name; `description` missing;
+   - `` !` `` or ```` ```! ```` anywhere in the file;
+   - a character outside printable ASCII and newline;
+   - in `.claude/skills/`, anything that is not a real folder; in a skill folder, anything other than `SKILL.md`;
+   - a `.claude/skills/` folder anywhere else in the repo, or a `.claude/commands/` folder anywhere (the walk skips `node_modules`, `.git` and `.sweep`);
+   - and it checks that the four skills are found, so a walk that finds nothing fails.
+3. **`disableSkillShellExecution: true`** in `.claude/settings.json` (decision 5), with a check in `hook-registration.test.mjs` that it is there and `true`.
+4. **The sweep:** the new test in `CLAUDE_HOOK_TESTS` and `EXTRA_FILES` in `engine/sweep/judge.ts`, the four `SKILL.md` files in `EXTRA_FILES`, the expected list in `engine/test/unit/sweep-judge.test.ts`, and round E in `engine/sweep/mutations.ts`: one entry per check above, plus one that removes the setting.
+5. **Threat model:** new rows B13 (a test passes while its control is broken) and B14 (a project skill grants itself tools or adds hooks).
+6. **`CLAUDE.md`:** one line under Conventions for the skills; the `test:hooks` list and the sweep count kept accurate.
+7. **Records:** `docs/reviews/PR-15.md` and `PR-16.md`, copied with `cp`, SHA-256 checked before and after.
+
+No file under `engine/src/` changes. No hook is added.
+
+## Decisions taken
+
+| # | Decision | Taken | Not taken |
+|---|---|---|---|
+| 1 | How much the guard test refuses | **The brief's checks plus shell lines, folder layout, printable ASCII, and skills or commands elsewhere** | The brief only; or without the repo walk |
+| 2 | Where the test lives | **`.claude/hooks/project-skills.test.mjs`** | `.claude/project-skills.test.mjs` |
+| 3 | How much of the sweep runs | **Round E only.** The drift section says the full sweep was not run, and why | Round E and the full sweep |
+| 4 | A verifier run | **One read-only run** before the PR is ready | None |
+| 5 | `disableSkillShellExecution` (from the reviewer) | **In `.claude/settings.json`, with a test and a sweep entry.** B14 names it as the run-time control | Left for later |
+
+## Steps
+
+The branch is checked in the same command as every commit.
+
+1. This plan (`docs:`). Both gitleaks scans, push, a draft PR for the number.
+2. The four skills (`docs:`).
+3. The guard test, the setting and its check, `package.json`, `judge.ts`, `sweep-judge.test.ts` (`test:`).
+4. Round E (`test:`), then `npm run sweep -- E1 ...`.
+5. Threat rows, `CLAUDE.md`, the two records (`docs:`).
+6. The checks; one verifier run; results here and in the handoff; both scans; push; the PR body.
+
+## Verification
+
+- `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks`.
+- `npm run sweep -- E1 ...`: every entry caught by a fixed test, none slow.
+- `claude plugin validate .claude/skills`, output pasted.
+- `gitleaks git` and `gitleaks dir .`, clean before every push.
+- The guard files changed, listed in the handoff.
+- Not run: `npm ci` (no dependency change).
+
+After the build: the reviewer's record goes in the fix commit; Will's live check (a fresh session at the root lists the four skills; a small task that should load `read-once`); Will's guard-file read; merge.
+
+## Not in this PR
+
+Hooks that enforce the rules in code (later, once it is clear where a skill gets skipped). Any change to policy or engine code. The workflow file.
+
+## Drift from the plan
+
+Kept current as the build goes.
