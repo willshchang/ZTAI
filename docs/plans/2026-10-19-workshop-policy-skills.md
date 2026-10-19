@@ -88,3 +88,15 @@ Hooks that enforce the rules in code (later, once it is clear where a skill gets
 ## Drift from the plan
 
 Kept current as the build goes.
+
+- **The PR is #18.** The plan commit (`1b296c7`) was made before the number existed, so its subject has no number.
+- **The skills are live in the building session at once.** Right after the four files were written, this session's skill list showed all four with their descriptions, with no restart. That matches the docs (point 8 above), and it is why B14 says a test can't stop a skill being live locally.
+- **The skills are 30 to 34 lines each,** well under the 500-line tip and the 5,000 tokens kept after compaction. `claude plugin validate .claude/skills` on Claude Code 2.1.299: "Validating components in: C:\Users\iwill\Dev\ZTAI\.claude\skills", "Validation passed", exit 0.
+- **The guard test checks one thing more than the plan listed:** a `.claude` in any subfolder that is a link, not a real folder, is reported, since the walk does not follow links and would otherwise not see behind it. One more sample and one more sweep entry (E27).
+- **A carriage return and a byte order mark fail as non-ASCII,** not as their own checks: the printable ASCII rule covers both (a Windows line ending in a sample fails with that message). Sweep entry E15 lets a carriage return through on its own.
+- **31 sweep entries, E1 to E31,** against "about 21" in the plan: one per check in the test (28, decision 1 added checks), two for the setting in `.claude/settings.json` (removed, set to `false`) and one for its check in `hook-registration.test.mjs`.
+- **`hook-registration.test.mjs` also changes** (the plan named only the check): a function `assertSkillShellOff`, a test of the real file, a test on samples (missing, `false`, the text `"true"`, `1`, the key in another case), and two lines in its header comment.
+- **`CLAUDE.md` said 119 Claude Code hook entries; `main` had 121.** The two entries added after the reviewer's run in #14 (D76, D77) were not counted. Now 152 of 493.
+- **The round E sweep** (`npm run sweep -- E1 ... E31`, at `e1ce1d6`, Windows): 31 mutations, 31 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 16.1 s (claude-hooks); each entry 15.2 to 16.2 s, about 8 minutes in all. Each was first caught by the sample test written for its check; E14 and E16 by the byte order mark sample, which expects the printable ASCII message.
+- **The full sweep was not run** (decision 3). The other 462 entries are unchanged code and unchanged tests. The `claude-hooks` suite now runs one more test file, which can only add failures, and the sweep checks that its baseline passes before any entry, so a new test that failed in the copy would have stopped the run, not made every entry look caught. That is reasoning, not a run. The last full run of the whole list is #14's (462 of 462 at `4843068`).
+- **The two records:** SHA-256 of both sources matched the brief before the copy, and both copies matched after. The four commits they name (`d33812d`, `3e39e64`, `2c98821`, `f008eb0`) exist.
