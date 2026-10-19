@@ -77,4 +77,4 @@ Kept current as the build goes.
   - Guard files: the `git diff --stat main -- :/.claude :/.githooks :/.github :/package.json :/eslint.config.mjs :/.gitignore` check prints nothing.
   - Whole diff against `main`: 13 files, 404 lines added, none removed: the nine copies, this plan, `CLAUDE.md` (+2), `README.md` (+2), `docs/plans/README.md` (+1).
   - `npm run typecheck` and `npm run lint` clean. `npm test`: 471 pass, 0 fail. `npm run test:hooks`: 191 tests, 190 pass, 0 fail, 1 skipped (the file-permission case). The same counts as after #14.
-- **A wording gap, left for the reviewer:** the new `intent/README.md` says "one per milestone or feature". The `CLAUDE.md` row, the `README.md` row and the `docs/plans/README.md` line say "milestone", as the brief worded them.
+- **A wording gap, settled by the review (R1-1):** the new `intent/README.md` says "one per milestone or feature", while the `CLAUDE.md` row, the `README.md` row and the `docs/plans/README.md` line said "milestone", as the brief worded them. All three say "milestone or feature" since `af7125c`. The finding and its decision are in `docs/reviews/PR-17.md`.
