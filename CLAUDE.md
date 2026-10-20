@@ -50,6 +50,7 @@ From the repo root:
 - Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
 - Commit secrets, keys, tokens or webhook URLs.
+- Write a behaviour check's prompt or expected result into any file: the handoff, a plan, a review record or memory. A behaviour check (does Claude do something on its own, such as load a skill) only counts when the session can't read it in advance. A handoff says only "live checks pending".
 
 The permission rules in `.claude/settings.json` match the command text and are not a security boundary (`git -C . push` slips past them). The git hooks in `.githooks/` are the real guard, and they only run in a clone where Will has set `core.hooksPath` to `.githooks`. The path hook covers Edit and Write only.
 

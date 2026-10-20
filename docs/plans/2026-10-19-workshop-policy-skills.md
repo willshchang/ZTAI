@@ -152,3 +152,12 @@ Not in this fix (Roadmap, per the brief): the verifier's command list, the hash-
 - The sweep list: 156 Claude Code hook entries of 497.
 - `claude plugin validate .claude/skills`: "Validation passed".
 - The review record: SHA-256 of the source matched Will's hash before the copy, and the working copy matched after.
+
+### After the live checks
+
+Will ran four live checks on October 19 and 20; the detail is in the record's section 4 (`docs/reviews/PR-18.md`).
+- **L-1 passed:** the four skills were listed in a fresh session at the repo root.
+- **L-2 was not blind** (finding L-2): the session read its memory and the handoff, which held the check's prompt, before the skill loaded. Fixed by the clean room outside the repo (passed with `--settings`) and a line under Never in `CLAUDE.md`. B13 names the case.
+- **L-2b was blind and inconclusive:** no code was written, so no skill was due.
+- **L-3 (`/skills`) and L-4 (the shell probe) were deferred by Will,** each with a trigger: L-3 to the next working session, L-4 to the guard hardening PR.
+- **Whether the skills load on their own** is checked during the M1-5 build, with a real case, not a staged prompt. B13 now says the skill is meant to load while writing a test and has not yet been seen doing so (R2-1).
