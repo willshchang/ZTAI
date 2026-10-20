@@ -145,3 +145,10 @@ What was built:
 Guard files changed in this round: `.claude/hooks/project-skills.test.mjs` and `.claude/skills/refuse-unreadable/SKILL.md`, both with the Edit tool. Also `engine/sweep/mutations.ts`, `docs/THREAT_MODEL.md`, `CLAUDE.md`, this plan, and `docs/reviews/PR-18.md` (new).
 
 Not in this fix (Roadmap, per the brief): the verifier's command list, the hash-check rule and the rule for settling findings (ADR docs PR), the R1-2 check (when B7 closes), the cloud session note and the `Skill(...)` rules (guard hardening PR).
+
+**The build result** (Windows 11, Node 24.21.0, Claude Code 2.1.299, at `1ed933c`):
+- `npm run typecheck` and `npm run lint` clean. `npm test`: 471 pass. `npm run test:hooks`: 209 tests, 208 pass, 0 fail, 1 skipped (the file-permission case); one test more than before, the sample for R1-7.
+- Round E on the fix (`npm run sweep -- E1 ... E35`): 35 mutations, 35 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 15.9 s (claude-hooks); each entry 15.3 to 18.6 s, about 10 minutes. E34 was first caught by "a skill not on the allowed list is refused by name, however clean its file", E35 by "a shell line or block that runs when the skill loads is refused". This replaces the run at `922bb9a`. The commit after `1ed933c` changes docs only.
+- The sweep list: 156 Claude Code hook entries of 497.
+- `claude plugin validate .claude/skills`: "Validation passed".
+- The review record: SHA-256 of the source matched Will's hash before the copy, and the working copy matched after.
