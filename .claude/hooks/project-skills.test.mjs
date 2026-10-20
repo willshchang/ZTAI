@@ -16,8 +16,17 @@
 //
 // Default deny. Only name and description are allowed in the frontmatter,
 // so any other key, today's or a new one, fails. There is no YAML package
-// here on purpose: a line this reader can't read, or a value YAML might read
-// differently, fails too. Each skill folder holds SKILL.md and nothing else.
+// here on purpose: a line this reader can't read fails, and so does a value
+// that starts with a YAML sign or holds : or #. A plain value that YAML reads
+// as true, null, a number or a date still passes; only name and description
+// can be set, so it can't add a key. Each skill folder holds SKILL.md and
+// nothing else, and only the skills in ALLOWED_SKILLS may be there: a skill
+// named like a bundled skill or a built-in command replaces it, and one
+// named verify or simplify is run before each commit.
+//
+// Shell lines: the test matches the forms the docs name (! and a backtick;
+// three backticks and !) and three tildes and !. Any other spelling relies on
+// the setting below.
 //
 // This runs at test time and in CI. It can't stop a skill from loading in a
 // local session before the tests run: Claude Code picks up a new skill at
@@ -36,8 +45,9 @@ const ROOT = path.resolve(HOOKS_DIR, '..', '..');
 const SKILLS = path.join(ROOT, '.claude', 'skills');
 
 const ALLOWED_KEYS = ['name', 'description'];
-// The skills this PR adds. A walk that finds none of them fails.
-const EXPECTED = ['claims-match-proof', 'read-once', 'refuse-unreadable', 'test-proves-control'];
+// The only skills allowed in .claude/skills, and all of them must be there.
+// Adding a skill means changing this list, in a guard file.
+const ALLOWED_SKILLS = ['claims-match-proof', 'read-once', 'refuse-unreadable', 'test-proves-control'];
 // Lower case words joined by single dashes.
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // A value that starts with one of these, or with a space, is read by YAML in
@@ -48,6 +58,8 @@ const YAML_START = /^[\s\-?:,[\]{}#&*!|>'"%@`]/;
 const BACKTICK = String.fromCharCode(96);
 const SHELL_INLINE = '!' + BACKTICK;
 const SHELL_BLOCK = BACKTICK.repeat(3) + '!';
+// Not named in the docs; refused to be safe.
+const SHELL_TILDE_BLOCK = String.fromCharCode(126).repeat(3) + '!';
 
 // Printable ASCII and newline only: no tab, no carriage return, no hidden
 // character, no byte order mark, no em dash.
@@ -84,15 +96,16 @@ function checkSkillText(text, folder) {
   assert.ok(isPrintableAscii(text), `${folder}: SKILL.md should hold only printable ASCII and newlines`);
   assert.ok(!text.includes(SHELL_INLINE), `${folder}: SKILL.md should not hold a shell line that runs at load (! and a backtick)`);
   assert.ok(!text.includes(SHELL_BLOCK), `${folder}: SKILL.md should not hold a shell block that runs at load (three backticks and !)`);
+  assert.ok(!text.includes(SHELL_TILDE_BLOCK), `${folder}: SKILL.md should not hold a shell block that runs at load (three tildes and !)`);
   const fields = readFrontmatter(text, folder);
   assert.equal(fields.name, folder, `${folder}: the name should be the folder's name`);
   assert.ok(typeof fields.description === 'string', `${folder}: a description is required`);
 }
 
 // Every entry of a skills folder must be a real folder (not a file, a
-// symlink or a junction) that holds one real file, SKILL.md. Returns the
-// names of the skills it read.
-function checkSkillsFolder(dir) {
+// symlink or a junction), named on the allowed list, that holds one real
+// file, SKILL.md. Returns the names of the skills it read.
+function checkSkillsFolder(dir, allowed) {
   // readdirSync follows a link, so the folder itself is checked first.
   assert.ok(lstatSync(dir).isDirectory(), 'the skills folder should be a real folder, not a link');
   const found = [];
@@ -100,6 +113,7 @@ function checkSkillsFolder(dir) {
     const full = path.join(dir, entry);
     assert.ok(lstatSync(full).isDirectory(), `skills/${entry}: should be a folder, not a file or a link`);
     assert.match(entry, NAME, `skills/${entry}: the folder name should be lower case words joined by -`);
+    assert.ok(allowed.includes(entry), `skills/${entry}: not on the list of allowed skills (${allowed.join(', ')})`);
     assert.deepEqual(readdirSync(full), ['SKILL.md'], `skills/${entry}: should hold SKILL.md and nothing else`);
     assert.ok(lstatSync(path.join(full, 'SKILL.md')).isFile(), `skills/${entry}/SKILL.md: should be a file, not a link`);
     checkSkillText(readFileSync(path.join(full, 'SKILL.md'), 'utf8'), entry);
@@ -138,9 +152,9 @@ function otherSkillPlaces(root) {
 
 // The real files.
 
-test('every project skill has only name and description, can be read, and the four are there', () => {
-  const found = checkSkillsFolder(SKILLS);
-  for (const name of EXPECTED) assert.ok(found.includes(name), `the skill ${name} should be in .claude/skills`);
+test('.claude/skills holds exactly the allowed skills, each with only name and description, and each can be read', () => {
+  const found = checkSkillsFolder(SKILLS, ALLOWED_SKILLS);
+  assert.deepEqual([...found].sort(), [...ALLOWED_SKILLS].sort(), 'the skills in .claude/skills should be exactly ALLOWED_SKILLS');
 });
 
 test('no skills or command files anywhere else in the repo', () => {
@@ -205,7 +219,20 @@ test('name must be the folder name, and a description is required', () => {
 test('a shell line or block that runs when the skill loads is refused', () => {
   assert.throws(check(GOOD + `Status ${SHELL_INLINE}git status${BACKTICK}\n`), /shell line that runs at load/);
   assert.throws(check(GOOD + `${SHELL_INLINE}git add -A${BACKTICK}\n`), /shell line that runs at load/);
-  assert.throws(check(GOOD + `${SHELL_BLOCK}\ngit commit -am x\n${BACKTICK.repeat(3)}\n`), /shell block that runs at load/);
+  assert.throws(check(GOOD + `${SHELL_BLOCK}\ngit commit -am x\n${BACKTICK.repeat(3)}\n`), /three backticks and !/);
+  assert.throws(check(GOOD + `${SHELL_TILDE_BLOCK}\ngit commit -am x\n${SHELL_TILDE_BLOCK.slice(0, 3)}\n`), /three tildes and !/);
+});
+
+test('a skill not on the allowed list is refused by name, however clean its file', () => {
+  // A project skill named like a bundled skill or a built-in command
+  // replaces it, and one named verify or simplify is run before each commit.
+  for (const name of ['verify', 'simplify', 'code-review', 'run-app']) {
+    withTempFolder((skills) => {
+      addSkill(skills, 'one');
+      addSkill(skills, name);
+      assert.throws(() => checkSkillsFolder(skills, ['one']), new RegExp(`skills/${name}: not on the list of allowed skills`), name);
+    });
+  }
 });
 
 test('a character outside printable ASCII is refused, anywhere in the file', () => {
@@ -243,7 +270,7 @@ test('a skills folder with real skill folders passes and returns their names', (
   withTempFolder((skills) => {
     addSkill(skills, 'one');
     addSkill(skills, 'two-words');
-    assert.deepEqual(checkSkillsFolder(skills).sort(), ['one', 'two-words']);
+    assert.deepEqual(checkSkillsFolder(skills, ['one', 'two-words']).sort(), ['one', 'two-words']);
   });
 });
 
@@ -251,24 +278,24 @@ test('anything in the skills folder that is not a real folder is refused', () =>
   withTempFolder((skills) => {
     addSkill(skills, 'one');
     writeFileSync(path.join(skills, 'notes.md'), GOOD);
-    assert.throws(() => checkSkillsFolder(skills), /should be a folder, not a file or a link/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should be a folder, not a file or a link/);
   });
   withTempFolder((dir) => {
     const skills = path.join(dir, 'skills');
     addSkill(path.join(dir, 'elsewhere'), 'one');
     mkdirSync(skills);
     linkFolder(path.join(dir, 'elsewhere', 'one'), path.join(skills, 'one'));
-    assert.throws(() => checkSkillsFolder(skills), /should be a folder, not a file or a link/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should be a folder, not a file or a link/);
   });
   withTempFolder((skills) => {
     addSkill(skills, 'Upper', GOOD.replace('name: sample', 'name: Upper'));
-    assert.throws(() => checkSkillsFolder(skills), /lower case words joined by -/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /lower case words joined by -/);
   });
   // The skills folder itself as a link to a folder of good skills.
   withTempFolder((dir) => {
     addSkill(path.join(dir, 'elsewhere'), 'one');
     linkFolder(path.join(dir, 'elsewhere'), path.join(dir, 'skills'));
-    assert.throws(() => checkSkillsFolder(path.join(dir, 'skills')), /the skills folder should be a real folder, not a link/);
+    assert.throws(() => checkSkillsFolder(path.join(dir, 'skills'), ['one']), /the skills folder should be a real folder, not a link/);
   });
 });
 
@@ -276,35 +303,35 @@ test('a skill folder that holds anything but SKILL.md is refused', () => {
   withTempFolder((skills) => {
     addSkill(skills, 'one');
     writeFileSync(path.join(skills, 'one', 'run.sh'), 'git add -A\n');
-    assert.throws(() => checkSkillsFolder(skills), /should hold SKILL.md and nothing else/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should hold SKILL.md and nothing else/);
   });
   withTempFolder((skills) => {
     addSkill(skills, 'one');
     mkdirSync(path.join(skills, 'one', '.claude-plugin'));
     writeFileSync(path.join(skills, 'one', '.claude-plugin', 'plugin.json'), '{}\n');
-    assert.throws(() => checkSkillsFolder(skills), /should hold SKILL.md and nothing else/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should hold SKILL.md and nothing else/);
   });
   withTempFolder((skills) => {
     mkdirSync(path.join(skills, 'one'));
-    assert.throws(() => checkSkillsFolder(skills), /should hold SKILL.md and nothing else/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should hold SKILL.md and nothing else/);
   });
   withTempFolder((dir) => {
     const skills = path.join(dir, 'skills');
     mkdirSync(path.join(skills, 'one'), { recursive: true });
     mkdirSync(path.join(dir, 'target'));
     linkFolder(path.join(dir, 'target'), path.join(skills, 'one', 'SKILL.md'));
-    assert.throws(() => checkSkillsFolder(skills), /should be a file, not a link/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /should be a file, not a link/);
   });
 });
 
 test('a skill in the folder is checked like a sample', () => {
   withTempFolder((skills) => {
     addSkill(skills, 'one', GOOD.replace('name: sample', 'name: one') + `${SHELL_INLINE}git add -A${BACKTICK}\n`);
-    assert.throws(() => checkSkillsFolder(skills), /shell line that runs at load/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /shell line that runs at load/);
   });
   withTempFolder((skills) => {
     addSkill(skills, 'one', withLines('---', 'name: one', 'description: x', 'allowed-tools: Bash', '---'));
-    assert.throws(() => checkSkillsFolder(skills), /is not allowed/);
+    assert.throws(() => checkSkillsFolder(skills, ['one']), /is not allowed/);
   });
 });
 

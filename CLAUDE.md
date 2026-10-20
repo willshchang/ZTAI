@@ -15,10 +15,10 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
-- `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter)
+- `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter), and that `disableSkillShellExecution` is `true` in `.claude/settings.json`
 - `npm run test:hooks`: the three hook tests above, plus four more files. CI runs this as one step
   - `.claude/hooks/session-root-guard.test.mjs`: the user-level guard that refuses a session opened below the repo root
-  - `.claude/hooks/project-skills.test.mjs`: the project skills (frontmatter `name` and `description` only, no shell lines that run at load, `SKILL.md` alone in each skill folder, no skills or command files elsewhere in the repo)
+  - `.claude/hooks/project-skills.test.mjs`: the project skills (only the four listed, frontmatter `name` and `description` only, no shell lines that run at load, `SKILL.md` alone in each skill folder, no skills or command files elsewhere in the repo)
   - `.githooks/git-hooks.test.mjs`: the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets)
   - `.github/scripts/changed-files.test.mjs`: the CI check on the files a PR changes
   - Some cases run on one system only and are reported as skipped on the other: on Windows 1 (file permissions), on Linux 6 (Windows path forms). CI is Linux, so the Windows path forms are proven only by running this on Windows
@@ -36,7 +36,7 @@ From the repo root:
 - **Lightweight.** Few runtime dependencies, and each new one needs a stated reason in its PR. Policy stays in-memory and synchronous: no network or disk inside a decision. Safety checks run at test time rather than run time wherever possible. Measure before optimizing (timing arrives with tracing). Order of priority: security first, then correctness, then lightweight. Lightweight is a tie-breaker and never removes a security control.
 - **A threat model row is Built only when a test fails if the control breaks.** Update the row in the PR that builds the control.
 - **Big decisions get an ADR** in `docs/adr/`.
-- **Project skills** in `.claude/skills/` hold the rules that came back across reviews: `read-once`, `refuse-unreadable`, `test-proves-control`, `claims-match-proof`. They are advisory; each names its backstop.
+- **Project skills** in `.claude/skills/` hold the rules that came back across reviews: `read-once`, `refuse-unreadable`, `test-proves-control`, `claims-match-proof`. They are advisory; each names its backstop. `.claude/hooks/project-skills.test.mjs` allows only these four, so adding a skill means changing the test. The bundled `/verify` and `/run-skill-generator` write a project skill into `.claude/skills/`, which the test refuses: don't run them in this repo.
 - **Commit messages:** `feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`.
 - **Naming.** Write a plan step and its GitHub number together: M1-4 (#9). A follow-up outside the plan is M1-3 follow-up (#8). PR titles start with the step (`M1-4: ...`). Use it in the handoff, PR titles, commit messages and plan files. Merged PRs and past commits keep the names they have.
 

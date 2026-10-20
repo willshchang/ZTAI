@@ -25,7 +25,7 @@ This is "Default deny" from `CLAUDE.md`, applied while the code is written.
 2. **Answers that throw, and shapes that are wrong (#7).** A type policy's answer with a throwing getter escaped as a raw error, because the answer was read after the guard had closed. Fixed: reading the answer is inside the guard. In the same round, a Proxy that throws, a directory answer that throws when looked at, and a decider id that is not the shape of an id are each refused (`decider_unknown`, a failed lookup with its step) and never sent on. Plan `docs/plans/2026-10-10-m1-pr3-policy-base-rules.md`, "After the verifier run on the review fixes"; `7314a83`.
 3. **A missing `cwd` let a name through (#13).** With `cwd` missing or not text, the verifier hook looked nothing up and so refused nothing before `--`. Now every argument that needs a lookup is refused when there is nothing to look in. Plan `docs/plans/2026-10-12-m1-4-follow-up-verifier-root.md`, "After the reviewer's read of `ad7ccf0`"; `c7bbed1`.
 
-Also #14: the session guard refuses input with a byte order mark as not valid JSON (Claude Code never sends one), and a lookup that fails for another reason than "not there" refuses, tested through a lookup passed in as a parameter. Plan `docs/plans/2026-10-13-m1-4-follow-up-subfolder-gap.md`, "Drift from the plan"; `216d3c7`.
+Also #14, plan `docs/plans/2026-10-13-m1-4-follow-up-subfolder-gap.md`, "Drift from the plan": a lookup that fails for another reason than "not there" refuses, tested through a lookup passed in as a parameter (`216d3c7`). And input with a byte order mark, found by hand in the #14 build, is refused as not valid JSON by the guard's existing check (Claude Code never sends one); no commit of its own.
 
 ## Backstop, and what it does not cover
 

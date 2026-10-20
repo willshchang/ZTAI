@@ -3760,4 +3760,21 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "SKIP_AT_ROOT.has(entry.name)",
     suite: "claude-hooks",
   },
+  // After the reviewer's round 1: only the listed skills, and the tilde fence.
+  {
+    id: "E34",
+    file: ".claude/hooks/project-skills.test.mjs",
+    what: "skills test: a skill not on the allowed list passes (one named verify, or like a bundled skill)",
+    find: "assert.ok(allowed.includes(entry),",
+    replace: "assert.ok(true,",
+    suite: "claude-hooks",
+  },
+  {
+    id: "E35",
+    file: ".claude/hooks/project-skills.test.mjs",
+    what: "skills test: a shell block opened with three tildes and ! passes",
+    find: "assert.ok(!text.includes(SHELL_TILDE_BLOCK),",
+    replace: "assert.ok(true,",
+    suite: "claude-hooks",
+  },
 ];

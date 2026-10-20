@@ -108,7 +108,7 @@ Kept current as the build goes.
 
 ### After the verifier run
 
-One read-only verifier run at `ce30e70`. It ran typecheck, lint, `npm test` (471) and `npm run test:hooks` (208, 207 pass, 1 skipped), checked every cited commit (19) and plan section, and passed every item. No Important finding. One plan finding (the extra checks, fixed in the note above) and five nits:
+One read-only verifier run at `ce30e70`. It ran typecheck, lint, `npm test` (471) and `npm run test:hooks` (208, 207 pass, 1 skipped), resolved every commit the skills cite (16 distinct, cited 17 times; its list of 19 also held the four commits the two records name and `4843068`) and opened every plan section they cite, and passed every item. No Important finding. One plan finding (the extra checks, fixed in the note above) and five nits:
 
 1. **B14 left `git switch *` out of the allow rules it names.** Fixed.
 2. **`claims-match-proof` cited the B4 change under the wrong section** of the #13 plan. It is under "After the reviewer's read of `171b607`". Fixed; the commit `e348959` was right.
@@ -121,3 +121,27 @@ One read-only verifier run at `ce30e70`. It ran typecheck, lint, `npm test` (471
 **Round E again, on the final code** (`npm run sweep -- E1 ... E33`, at `922bb9a`, Windows): 33 mutations, 33 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 15.9 s (claude-hooks); each entry 15.2 to 15.9 s, about 9 minutes. E32 was first caught by "anything in the skills folder that is not a real folder is refused", E33 by "skills and commands outside the root .claude/skills are found". This replaces the run at `e1ce1d6` above. Every commit after `922bb9a` changes docs only.
 
 The plan's Changes item 2 still says "the walk skips `node_modules`, `.git` and `.sweep`"; read it with nit 5. Not checked by the verifier, because its hook allows only the test commands: the sweep, `claude plugin validate`, gitleaks and the SHA-256 checks. Those results are this session's, above.
+
+### After the reviewer's round 1
+
+The reviewer's record (`Dev\pr-in-progress\Review PR-18.md`) has eight round 1 findings, R1-1 to R1-8. Will first chose to fix all eight in this PR, and a full plan was written here. Will then asked Code how much each fix adds; after that answer (the handoff of 2026-10-19, open item 1) he chose a lean fix, and the brief (`Dev\pr-in-progress\PR-18_Fix_Brief.md`) and the record were updated to match. The record's SHA-256 is now `07b97316447b2d77dc6c7bc8c1c193c2758ffeb2bc51f78efdbba6b1476348e9`, as Will gave it. The full plan is not kept here; the lean one is what was built.
+
+Docs checked for the plan, from the pages fetched for this PR:
+- R1-7, skills page: "Your skill replaces the bundled command, but not its aliases. A project `code-review` skill replaces `/code-review`". "When a session starts with a skill named `verify` or `simplify` in place, Claude Code's commit instructions tell Claude to run it right before each commit". `/verify` "writes what worked to `.claude/skills/verify/SKILL.md`"; `/run-skill-generator` "commits it as a per-project skill at `.claude/skills/run-<name>/`". None of the four names is a built-in or bundled command (https://code.claude.com/docs/en/commands).
+- R1-8, settings page, "Settings precedence", item 2: "**Command line**: JSON you pass with `--settings <file-or-json>` when you start `claude`, for that session only ... A key you set there overrides the same key in your project and user settings files".
+- R1-2: CI's guard-file list matches any path with a `.claude` segment (`.github/scripts/changed-files.mjs`, `isGuardFile`), so a force-added file under `node_modules/` is listed for Will's read.
+
+What was built:
+
+1. **R1-7.** `EXPECTED` is now `ALLOWED_SKILLS`. `checkSkillsFolder(dir, allowed)` refuses a folder not on the list, naming it, and the real test checks the skills found are exactly the list. A sample refuses well-formed `verify`, `simplify`, `code-review` and `run-app` skills by name. Sweep entry E34. B14 names the risk with the docs' words. `CLAUDE.md`: adding a skill means changing the test, and the bundled `/verify` and `/run-skill-generator` write a project skill that the test refuses, so don't run them here.
+2. **R1-3.** Three tildes and `!` are refused like three backticks and `!`, built from codes. A sample; sweep entry E35. Decision 6 is B: no rule for a space before the `!`. The test's header comment and B14 say the test matches the documented forms and the tilde fence, and any other spelling relies on the setting.
+3. **R1-2, no code** (Will). B14, "Not covered": a file force-added under `node_modules/` or the root `.sweep/` is flagged by CI's guard-file list (B11) and fails no test; an installed package that ships a `.claude/skills/` folder is checked by nothing. A failing check is left for when B7 closes.
+4. **R1-1.** The test's header comment and B14 say what is checked (a value that starts with a YAML sign, or holds `:` or `#`), and that a plain value YAML reads as `true`, `null`, a number or a date still passes, which can't add a key.
+5. **R1-8.** B14 names `--settings` with `false` next to `.claude/settings.local.json`. Not tested.
+6. **R1-6.** `CLAUDE.md`, the registration test's line, names the setting.
+7. **R1-4.** `refuse-unreadable`, the "Also" line for #14: `216d3c7` sits with the lookup passed in as a parameter; the byte order mark item says it was found by hand and refused by the guard's existing JSON check, with no commit of its own.
+8. **R1-5.** The verifier note above now gives 16 distinct commits, cited 17 times, and what its 19 held.
+
+Guard files changed in this round: `.claude/hooks/project-skills.test.mjs` and `.claude/skills/refuse-unreadable/SKILL.md`, both with the Edit tool. Also `engine/sweep/mutations.ts`, `docs/THREAT_MODEL.md`, `CLAUDE.md`, this plan, and `docs/reviews/PR-18.md` (new).
+
+Not in this fix (Roadmap, per the brief): the verifier's command list, the hash-check rule and the rule for settling findings (ADR docs PR), the R1-2 check (when B7 closes), the cloud session note and the `Skill(...)` rules (guard hardening PR).
