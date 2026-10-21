@@ -77,6 +77,16 @@ The branch is checked in the same command as every commit.
 
 Kept current as the build goes.
 
+- **The PR is #19.** The plan commit (`3518d7b`) was made before the number existed, so its subject has no number.
+- **Proposal B9's Review row also said "a cap on nits",** which P-4 removes. It now reads "grades (High, Low, Nit; `docs/reviews/README.md`), every nit reported", in the same edit as decision 3.
+- **The ASCII check found three non-ASCII lines in the proposal,** all in B1 (the middle dots between milestones, lines 316 to 318). They are on `main` already (`git show 4a35a6b:docs/ReQ_Proposal.md` has the same three), and every line this PR adds is ASCII. Not changed here: B1 is outside the brief. Logged as P-8.
+- **The build result** (Windows 11, Node 24.21.0, at `7cccb91`):
+  - Copy check: SHA-256 of both sources, both working files and both committed blobs equal to the brief's (`a2fc4a47...fa0a8`, `fb16a359...fc41`).
+  - `npm run typecheck` and `npm run lint` clean. `npm test`: 471 pass, 0 fail. `ZTAI_REQUIRE_SHELLS=1 npm run test:hooks`: 209 tests, 208 pass, 0 fail, 1 skipped (the file-permission case). The same counts as after #18.
+  - Guard files: the `git diff --stat 4a35a6b -- :/.claude :/.githooks :/.github :/package.json :/eslint.config.mjs :/.gitignore` check prints nothing.
+  - Whole diff against `4a35a6b`: 9 files, the ones listed under Changes.
+  - gitleaks: both scans clean before each push.
+
 ## Items
 
 In the registry's fields (`docs/reviews/README.md`, section 4). Suggested grades; Will and the reviewer decide.
@@ -90,3 +100,4 @@ In the registry's fields (`docs/reviews/README.md`, section 4). Suggested grades
 | P-5 | Docs | Nit | Docs | Docs | Registry rows #18 F-4, F-5 and F-8 say "Settled by: This PR"; after the merge that names no PR | Parked: the reviewer's next registry update writes the PR number | Next registry update |
 | P-6 | Docs | Nit | Docs | Docs | Proposal A5 step 5 said "ReQ's executor"; A10 and ADR 0008 say the engine's executor | Fixed in this PR | This PR |
 | P-7 | Hardening | Nit | Workshop | Workshop | Code's handoff layout (Status, Checks, What changed, Open items) had no Items part | Items is the handoff's last part, before the line to the reviewer; Code's memory note updated | This PR |
+| P-8 | Docs | Nit | Docs | Docs | Proposal B1 has three non-ASCII middle dots (lines 316 to 318), so the brief's check "every changed file is printable ASCII" fails on the proposal for lines this PR doesn't touch | Parked: outside the brief | Fix day |
