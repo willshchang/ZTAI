@@ -15,7 +15,7 @@ To see policy decide, run `npm run demo` from the repo root (after `npm ci`). It
 | Decisions (ADRs) | [docs/adr/](docs/adr/) |
 | Plans, one per milestone or feature | [docs/plans/](docs/plans/) |
 | Intents, one per milestone or feature, written before its plan | [intent/](intent/) |
-| Review records, one per PR | [docs/reviews/](docs/reviews/) |
+| Review records, one per PR, and the issue registry | [docs/reviews/](docs/reviews/) |
 
 ## How it's built
 

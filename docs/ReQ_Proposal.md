@@ -3,7 +3,7 @@
 **Document Type:** Product Proposal (living document)  
 **Author:** Will Chang, Zero Trust AI Engineer  
 **Audience:** Will (owner), future collaborators  
-**Last Updated:** October 4, 2026  
+**Last Updated:** October 21, 2026  
 **Status:** **Mark 1.** Scope agreed for the first build. Earlier drafts (v0.1 to v0.3, renamed from iApprove) are Mark 0. Build method follows Anthropic's AI-native SDLC playbook (B9). Since Oct 3 the product core is the **ZTAI engine**; ReQ is its first app (A1, A10).
 
 **How to read this:** Part A is the product: the ZTAI engine, and what ReQ is and how it should feel. Part B is the Mark 1 build spec: exactly what gets built first, and how. Part C is everything designed for later. If Part B doesn't list it, Mark 1 doesn't build it.
@@ -129,9 +129,10 @@ flowchart LR
 3. **Policy.** Code sets the tier and the people entitled to decide.
 4. **Decide.** Auto-approvals run at once and are announced. Everything else
    goes only to the entitled approvers, who act in the app (A6).
-5. **Execute.** ReQ's executor, with its own scoped identity, makes the change
-   (for example adding a user to a group) or hands the decision back to the
-   source.
+5. **Execute.** The engine's executor, with its own scoped identity, makes the
+   change (for example adding a user to a group) or hands the decision back to
+   the source. The agent that asked never holds credentials for the resource
+   (ADR 0008).
 6. **Record.** Every step lands in the decision record.
 
 ### Tiers (canonical names)
@@ -259,7 +260,7 @@ logical parts, and ours map onto them:
 |---|---|---|
 | Policy Engine | "responsible for the ultimate decision to grant access to a resource for a given subject" | The engine's policy as code: tier, who may approve, Blocked |
 | Policy Administrator | "responsible for establishing and/or shutting down the communication path between a subject and a resource" | The engine's lifecycle: approvals, expiry, Revoke, the kill switch |
-| Policy Enforcement Point | "responsible for enabling, monitoring, and eventually terminating connections between a subject and an enterprise resource" | Scoped executors, Claude Code hooks, agent tool allowlists |
+| Policy Enforcement Point | "responsible for enabling, monitoring, and eventually terminating connections between a subject and an enterprise resource" | The engine's scoped executors, the only holders of credentials for the resource (ADR 0008). An agent's own hooks and tool allowlists are a second layer, not the enforcement point |
 
 The subject can be a person or an agent, and every request is checked on its
 own, which is NIST's per-session tenet applied to each action.
@@ -537,7 +538,7 @@ deterministic checks: CI, hooks, and Claude never pushing to main.
 | Skills for policy | ReQ's own standards as skills, for example an API security skill: every state-changing endpoint writes a record entry, request bodies validated against the schema, no personal data in logs |
 | Hooks for what must always hold | Block edits to `.env*`, lock files and `.git/`; format and lint after each edit; no push to main. Fast and limited to changed files; the full suite runs in CI. Migrations are guarded differently: Claude asks before editing one, and CI refuses a PR that changes one already on main (ADR 0004) |
 | Permissions | Deny reading `.env*` and secrets; pre-allow the safe build, test and git commands so prompts stay rare |
-| Review | Never by the session that wrote the code: review runs in a fresh session or a read-only reviewer subagent that reports only; the writer fixes, the owner merges. Run `/code-review` that way, locally, before pushing. It reads `CLAUDE.md` but not `REVIEW.md`, so the review rules live in a short Review section of `CLAUDE.md`: three passes (bugs, security, matches the plan), a strict meaning of "Important", a cap on nits. A full `REVIEW.md` comes with managed Code Review. AI findings never approve; the owner merges |
+| Review | Never by the session that wrote the code: review runs in a fresh session or a read-only reviewer subagent that reports only; the writer fixes, the owner merges. Run `/code-review` that way, locally, before pushing. It reads `CLAUDE.md` but not `REVIEW.md`, so the review rules live in a short Review section of `CLAUDE.md`: three passes (bugs, security, matches the plan), grades (High, Low, Nit; `docs/reviews/README.md`), every nit reported. A full `REVIEW.md` comes with managed Code Review. AI findings never approve; the owner merges |
 | Verifier subagent | `.claude/agents/verifier.md`: runs the app, checks the change against its plan in `docs/plans/`, reports only, fixes nothing |
 | Parallel work | Later: 2 or 3 sessions on separate worktrees, never on the same files. The limit is how much one person can review well |
 | Evals for the Claude setup | Later, once there is history: real past tasks rerun whenever `CLAUDE.md`, skills or hooks change, and every incident becomes a permanent eval |
@@ -574,7 +575,7 @@ adds rulesets that block direct pushes to main and merges while checks are red.
 | No secrets in git | gitleaks as a pre-commit hook and as a CI check; `.env` gitignored; Claude denied from reading it |
 | Tests and mutation sweeps on policy, approval and executor code | CI (typecheck, tests, mutation score threshold) |
 | No self-review | The writing session never reviews its own code; a fresh session or read-only reviewer subagent reports, CI is the non-AI backstop |
-| No secrets in Claude's context | Claude denied from reading `.env*`, state and secret files; it gets safe views instead (plans with redacted values, names only) |
+| No secrets in Claude's context | Claude denied from reading `.env*`, state and secret files; it gets safe views instead (plans with redacted values, names only); the same rule the engine applies to agents (ADR 0008) |
 | Supply chain | Actions pinned to commit SHAs; `GITHUB_TOKEN` read-only by default; Dependabot security updates |
 | Deploys only from main, no stored cloud secrets | GitHub Actions OIDC to Azure, federated credential scoped to the `main` branch, so Azure refuses tokens from any other branch |
 | Database changes | Versioned migrations, forward only, run by CI before the app deploys. CI fails a PR that modifies, deletes or renames a migration already on main |
@@ -747,6 +748,15 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 21, 2026: ADR 0008, enforcement where the action executes
+  (Workshop (#19)).** A10: the enforcement point is the engine's scoped
+  executors, the only holders of credentials for the resource; an agent's own
+  hooks and tool allowlists are a second layer. A5 step 5: the engine's
+  executor (it said ReQ's), and the agent that asked never holds credentials
+  for the resource. B9: the "No secrets in Claude's context" rule is the same
+  rule the engine applies to agents, and the Review row names the grades
+  (High, Low, Nit) and every nit reported, in place of "Important" and a cap
+  on nits.
 - **October 11, 2026: the two request types (M1-4, #9).** B5 now says:
   asking for someone else is never auto-approved; Agent permission is
   decided by Security, is never auto-approved, and can't target a tenant

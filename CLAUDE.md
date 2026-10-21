@@ -8,7 +8,7 @@ ZTAI is a Zero Trust engine: every action, by a person or an agent, gets a verif
 | App | `apps/req/` | ReQ, the Expo app. From M3 |
 | Docs | `docs/` | Proposal (`ReQ_Proposal.md`), `THREAT_MODEL.md`, ADRs in `adr/`, plans in `plans/` |
 | Intents | `intent/` | One intent per milestone or feature, written before its plan |
-| Reviews | `docs/reviews/` | One review record per PR (`PR-<number>.md`), written by the reviewer chat and committed by Claude Code in the PR's fix commit |
+| Reviews | `docs/reviews/` | One review record per PR (`PR-<number>.md`), written by the reviewer chat and committed by Claude Code in the PR's fix commit, and `issue-registry.md`, every issue until it is closed |
 
 ## Commands
 
@@ -43,6 +43,7 @@ From the repo root:
 ## Workflow
 - Start non-trivial work in plan mode. The accepted plan is committed as `docs/plans/<date>-<name>.md` before the code. If the build drifts, update the plan in the same PR.
 - Small PRs, one change each, on a branch off an up-to-date `main`. Will merges.
+- End every plan and every handoff with an Items section: each issue found, in the registry's fields, with a suggested grade and when (`docs/reviews/README.md`, section 4).
 
 ## Never
 - Change a guard file (`.claude/`, `.githooks/`, `.github/`, `package.json`) with anything but the Edit tool, or the Write tool for a new file. The ask rules cover Claude's file tools only (the permissions docs: "`Edit` rules apply to all built-in tools that edit files"), so a shell command or a script that writes one of these files skips Will's prompt.
@@ -65,8 +66,8 @@ Two things stand behind that rule since M1-4 follow-up (#14). Neither replaces i
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.
 - Three passes, each finding tagged with its pass: **Bugs** (logic, edge cases, regressions), **Security** (secrets, injection, missing checks, least privilege), **Plan** (does the change match its plan in `docs/plans/`).
-- **Important** means it would break behaviour, leak data or breach a rule above. Style and naming are nits.
-- At most five nits; summarise the rest as a count.
+- Grade each issue **High** (a concrete exploit path, breaks behaviour, or makes a security claim wrong; fixed in the PR), **Low** or **Nit** (to the next fix day). The grade decides when, never whether.
+- Report every nit; the registry holds them.
 - Skip generated files and anything CI already checks.
 
 ## Things Claude gets wrong
