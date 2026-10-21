@@ -58,6 +58,7 @@ test('the reporter is named, for every suite', () => {
     '.claude/hooks/verifier-commands.test.mjs',
     '.claude/hooks/hook-registration.test.mjs',
     '.claude/hooks/session-root-guard.test.mjs',
+    '.claude/hooks/project-skills.test.mjs',
   ]);
   assert.equal(suiteFolder('engine'), 'engine');
   assert.equal(suiteFolder('hooks'), '.');

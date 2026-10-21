@@ -11,6 +11,9 @@
 // (session-root-guard) and the deny rules that go with it. See the end of
 // this file.
 //
+// And it checks one setting in .claude/settings.json that is not a hook:
+// disableSkillShellExecution, which stops a skill from running shell lines.
+//
 // Default deny: a file that cannot be read or parsed fails the test.
 
 import { test } from 'node:test';
@@ -115,6 +118,26 @@ test('settings.json registers protect-paths on Edit and Write', () => {
   const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
   assert.notEqual(settings?.disableAllHooks, true, 'disableAllHooks should not be on');
   assertRegistered(settings?.hooks, 'Edit|Write', 'protect-paths.mjs', '.claude/settings.json');
+});
+
+// The run-time control for shell lines in skills (threat model row B14): with
+// this setting, Claude Code replaces a skill's shell line with a fixed text
+// instead of running it. project-skills.test.mjs refuses such lines at test
+// time; this holds when a skill is live before any test has run.
+// https://code.claude.com/docs/en/settings-reference#disableskillshellexecution
+function assertSkillShellOff(settings, where) {
+  assert.equal(settings?.disableSkillShellExecution, true, `${where}: disableSkillShellExecution should be true`);
+}
+
+test('settings.json turns off shell lines in skills', () => {
+  assertSkillShellOff(JSON.parse(readFileSync(SETTINGS, 'utf8')), '.claude/settings.json');
+});
+
+test('the skill shell check fails when the setting is missing or not true', () => {
+  assertSkillShellOff({ disableSkillShellExecution: true }, 'sample');
+  for (const settings of [undefined, {}, { disableSkillShellExecution: false }, { disableSkillShellExecution: 'true' }, { disableSkillShellExecution: 1 }, { disableskillshellexecution: true }]) {
+    assert.throws(() => assertSkillShellOff(settings, 'sample'), /disableSkillShellExecution should be true/, JSON.stringify(settings));
+  }
 });
 
 test('verifier.md registers verifier-commands on Bash and PowerShell', () => {
