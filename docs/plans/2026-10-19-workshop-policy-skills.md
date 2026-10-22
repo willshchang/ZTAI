@@ -155,7 +155,7 @@ Not in this fix (Roadmap, per the brief): the verifier's command list, the hash-
 
 ### After the live checks
 
-Will ran four live checks on October 19 and 20; the detail is in the record's section 4 (`docs/reviews/PR-18.md`).
+Will ran three live checks on October 19 and 20 and deferred two; the detail is in the record's section 4 (`docs/reviews/PR-18.md`).
 - **L-1 passed:** the four skills were listed in a fresh session at the repo root.
 - **L-2 was not blind** (finding L-2): the session read its memory and the handoff, which held the check's prompt, before the skill loaded. Fixed by the clean room outside the repo (passed with `--settings`) and a line under Never in `CLAUDE.md`. B13 names the case.
 - **L-2b was blind and inconclusive:** no code was written, so no skill was due.

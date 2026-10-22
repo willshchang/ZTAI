@@ -14,3 +14,4 @@ One short file per big decision, in Michael Nygard's format: Title, Status, Cont
 | [0005](0005-database-access.md) | Database access: `pg`, two roles, rules held by the database | Accepted |
 | [0006](0006-canonical-json-fingerprint-and-chain-hash.md) | Canonical JSON, the fingerprint and the chain hash | Accepted |
 | [0007](0007-friction-reports.md) | Friction reports | Accepted |
+| [0008](0008-enforcement-where-the-action-executes.md) | Enforcement sits where the action executes | Accepted |
