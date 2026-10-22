@@ -5,14 +5,14 @@
 **Topic:** the eZTrust Engine (ZTAI) and the Workshop around it  
 **Owner:** the reviewer chat (Claude) drafts each update; Claude Code copies it in by hash; Will decides and merges  
 **Source or copy:** source in this repo  
-**Last Updated:** October 21, 2026  
+**Last Updated:** October 21, 2026 (round 1 of #19)  
 **Related:** `docs/reviews/README.md` (the rules), `docs/reviews/PR-<number>.md` (the record each issue comes from), `docs/THREAT_MODEL.md`
 
 ---
 
 ## Fix day
 
-The 4th PR counted from the ADR docs PR (that PR is 1; dependency updates don't count) is the next fix day. It works through the open issues below, oldest first.
+PR #19 (the ADR docs PR) is 1. The 4th PR, counting #19 as 1 (dependency updates don't count), is the next fix day. It works through the open issues below, oldest first.
 
 ## Open
 
@@ -26,7 +26,9 @@ The 4th PR counted from the ADR docs PR (that PR is 1; dependency updates don't 
 | #18 F-2 | Docs | Low | Workshop | Workshop | B14 and B12 don't say that a cloud session with several repositories reads no hooks and no `disableSkillShellExecution` from the repo, while committed skills still load | Parked by Will | Guard hardening PR | Open |
 | #18 F-3 | Hardening | Low | Workshop | Workshop | `Skill(...)` permission rules not yet looked at as a run-time control for project skills | Parked by Will; checked against the docs before anything is built | Guard hardening PR | Open |
 | #18 F-6 | Gap | Low | Workshop | Workshop | Whether the project skills load on their own is not shown (L-2 not blind, L-2b inconclusive) | Parked by Will: prove it with a real case, not a staged prompt | The M1-5 build: the reviewer looks for a Skill row in Code's transcript | Open |
-| #18 F-7 | Gap | Low | Workshop | Workshop | On 2026-10-13 a Write of the handoff went through while Claude Code was in plan mode; the permission modes docs say plan mode blocks edits until a plan is approved | Parked by Will. Until it is checked, Code exits plan mode to write the handoff (`Dev\CLAUDE.md`) | Guard hardening PR | Open |
+| #18 F-7 | Gap | Low | Workshop | Workshop | On 2026-10-13 a Write of the handoff went through while Claude Code was in plan mode; the permission modes docs say plan mode blocks edits until a plan is approved | Parked by Will. Seen again on 2026-10-21, when Code wrote #19's plan handoff in plan mode | Guard hardening PR | Open |
+| #19 P-2 | Docs | Nit | Docs | Docs | Threat row B12, `CLAUDE.md` and the #14 plan date the lock-file write 2026-10-13; git dates its record 2026-10-12 (`171b607`) | Parked (Will, decision 2A): a date, not a security claim | Fix day | Open |
+| #19 P-8 | Docs | Nit | Docs | Docs | Proposal B1 has three non-ASCII middle dots (lines 316 to 318), on `main` before #19 | Parked: outside #19's brief | Fix day | Open |
 
 ## Closed
 
@@ -60,14 +62,22 @@ The 4th PR counted from the ADR docs PR (that PR is 1; dependency updates don't 
 | #18 R1-5 | Docs | Nit | Workshop | Docs | The plan's count of the commits the verifier checked was wrong | Fixed | `1ed933c` |
 | #18 L-2 | Defect | Low | Workshop | Workshop | A behaviour check the session could read in advance: its prompt was in the handoff | Fixed: the clean room outside the repo, a line under Never in `CLAUDE.md`, the case named in B13 | `c94d9da` |
 | #18 R2-1 | Docs | Nit | Workshop | Docs | B13 said the `test-proves-control` skill loads while writing a test; no run showed it | Fixed: "meant to load", not yet seen | `c94d9da` |
-| #18 F-4 | Docs | Low | Docs | Docs | The hash-check rule for copied files is not written in `docs/reviews/README.md` | Fixed in the ADR docs PR, as scheduled | This PR |
-| #18 F-5 | Docs | Low | Docs | Docs | The rule for settling issues is not written in `docs/reviews/README.md` | Fixed in the ADR docs PR, as scheduled | This PR |
-| #18 F-8 | Docs | Nit | Docs | Docs | The #18 plan says "Will ran four live checks"; three ran (L-1, L-2, L-2b) and two were deferred | Fixed in the ADR docs PR, as scheduled | This PR |
+| #18 F-4 | Docs | Low | Docs | Docs | The hash-check rule for copied files is not written in `docs/reviews/README.md` | Fixed in the ADR docs PR, as scheduled | PR #19 |
+| #18 F-5 | Docs | Low | Docs | Docs | The rule for settling issues is not written in `docs/reviews/README.md` | Fixed in the ADR docs PR, as scheduled | PR #19 |
+| #18 F-8 | Docs | Nit | Docs | Docs | The #18 plan says "Will ran four live checks"; three ran (L-1, L-2, L-2b) and two were deferred | Fixed in the ADR docs PR, as scheduled | PR #19 |
+| #19 P-1 | Docs | High | Docs | Product | The brief's draft of ADR 0008 said the executor identity is "scoped to the allowlisted groups"; proposal B7, threat row E4 and Microsoft's Graph reference say Graph group permissions are tenant-wide and the allowlist in code is the limit | Fixed in the PR (Will, decision 1A) | `7cccb91` |
+| #19 P-3 | Docs | Nit | Docs | Docs | Proposal B9's Review row said "a strict meaning of 'Important'" and "a cap on nits" | Fixed in the PR (decision 3A) | `7cccb91` |
+| #19 P-4 | Docs | Low | Workshop | Workshop | `CLAUDE.md` capped nits at five while the registry holds every issue | Fixed in the PR: this PR made the two rules disagree | `7cccb91` |
+| #19 P-5 | Docs | Nit | Docs | Docs | Registry rows #18 F-4, F-5 and F-8 said "Settled by: This PR" | Fixed in the reviewer's registry update | PR #19 |
+| #19 P-6 | Docs | Nit | Docs | Docs | Proposal A5 step 5 said "ReQ's executor"; A10 and ADR 0008 say the engine's executor | Fixed in the PR: the same sentence was being edited | `7cccb91` |
+| #19 P-7 | Hardening | Nit | Workshop | Workshop | Code's handoff layout had no Items part | Fixed: Items is the handoff's last part; Code's memory note updated | Outside the repo |
+| #19 R1-1 | Docs | Low | Engine | Docs | ADR 0008 quoted `GroupMember.ReadWrite.All` as covering memberships "for all groups", which is the `GroupMember.Read.All` entry's wording | Fixed in the fix commit #19 needed anyway: the ADR quotes the display text, "Read and write all group memberships" | PR #19, fix commit |
 
-PRs #10, #11, #15 and #16 (dependency updates) and #1 to #8 (before review records) have no issues here.
+PRs #10, #11, #15 and #16 (dependency updates) and #1 to #8 (before review records) have no issues here. `P-n` IDs are Items Code raised in its plan or handoff.
 
 ---
 
 ## Change log
 
 - **October 21, 2026:** first version, back-filled from the records for #9 to #18 and the follow-ups logged from #18. Grades for #9 to #17 map the records' severities: High and Medium are High here, Low and Nit stay.
+- **October 21, 2026 (later):** #19: its Items P-1 to P-8 and R1-1; F-4, F-5 and F-8 settled by PR #19; F-7 seen again; the fix-day count starts with #19.

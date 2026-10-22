@@ -20,7 +20,7 @@
 
 - The PR, its commit range and the commit the review ran on.
 - One table, most serious first: **ID, Grade, Issue, Decision, Settled by**.
-  - IDs: `R2-3` is review round 2, issue 3. `V-n` is the verifier subagent, `L-n` a live check, `C-n` a cold review. `F-n` is a follow-up logged from the review's notes rather than its table.
+  - IDs: `R2-3` is review round 2, issue 3. `V-n` is the verifier subagent, `L-n` a live check, `C-n` a cold review. `F-n` is a follow-up logged from the review's notes rather than its table. `P-n` is an Item Claude Code raised in its plan or handoff.
   - Grade: **High**, **Low** or **Nit** (section 3). Records before the issue registry used Severity (High, Medium, Low, Nit, with Important for High); in the registry, Medium counts as High.
   - Decision: **Fixed**, **Parked** (with when, and why then), or **Closed by design** (with why).
   - Settled by: a commit hash, a PR, or for a parked issue its registry row.
@@ -71,3 +71,4 @@ Every 4th PR is a fix day (dependency updates don't count). It works through the
 
 - **October 18, 2026:** first version, with the back-fill for PRs #9 to #14.
 - **October 21, 2026:** the copy-by-hash rule; grades (High, Low, Nit) and how issues are settled; the issue registry, its kinds and Code's Items section; fix days every 4th PR.
+- **October 21, 2026 (later):** `P-n` IDs for Code's Items.

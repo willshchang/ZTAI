@@ -21,7 +21,7 @@ The engine has the same shape. An agent asks for an action on a resource: in Mar
 ## Consequences
 
 - The executor (M2) is the enforcement point in NIST SP 800-207's terms, the policy enforcement point (proposal A10): https://nvlpubs.nist.gov/nistpubs/specialpublications/NIST.SP.800-207.pdf
-- The executor's identity holds only the Graph permission the action needs. Graph's group permissions cover every group in the tenant, so the group allowlist in the executor's code is the real limit (proposal B7, threat row E4). `GroupMember.ReadWrite.All`, for example, reads and writes memberships "for all groups": https://learn.microsoft.com/graph/permissions-reference#groupmemberreadwriteall
+- The executor's identity holds only the Graph permission the action needs. Graph's group permissions cover every group in the tenant, so the group allowlist in the executor's code is the real limit (proposal B7, threat row E4). `GroupMember.ReadWrite.All`, for example, is listed as "Read and write all group memberships": https://learn.microsoft.com/graph/permissions-reference#groupmemberreadwriteall
 - Narrowing the identity itself, for example a role such as Groups Administrator scoped to an administrative unit and assigned to the executor's service principal, is looked at in M2. Microsoft documents the option (it needs Entra ID P1 or P2, and Directory Readers at tenant scope): https://learn.microsoft.com/entra/identity/role-based-access-control/manage-roles-portal#assign-roles-with-administrative-unit-scope. Not checked against this design yet.
 - Secretless agent identity is the direction for the agents' own keys. Not designed yet.
 - A request that would need an agent to hold a credential for the resource is a design change and gets an ADR.

@@ -86,6 +86,7 @@ Kept current as the build goes.
   - Guard files: the `git diff --stat 4a35a6b -- :/.claude :/.githooks :/.github :/package.json :/eslint.config.mjs :/.gitignore` check prints nothing.
   - Whole diff against `4a35a6b`: 9 files, the ones listed under Changes.
   - gitleaks: both scans clean before each push.
+- **The fix commit, after the reviewer's round 1** (`docs/reviews/PR-19.md`): R1-1, ADR 0008 now quotes `GroupMember.ReadWrite.All` by its display text, "Read and write all group memberships" (the "for all groups" wording was the `GroupMember.Read.All` entry's; "Found while planning" above keeps the text as read). Three files copied by hash: `docs/reviews/PR-19.md` (new, `8c158e71...4833`), `docs/reviews/issue-registry.md` (`ed0dbf7a...167f`, with #19's Items and R1-1) and `docs/reviews/README.md` (`5f595b7a...705e`, `P-n` IDs).
 
 ## Items
 
