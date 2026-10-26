@@ -1,8 +1,8 @@
-# Plan: Workshop (#20), the threat model layout, the Fingerprint module and the name-rules module
+# Plan: Workshop (#22), the threat model layout, the Fingerprint module and the name-rules module
 
 Accepted by Will on 2026-10-25, with option A for both decisions (decision 2 widened, below) and Items P-11, P-13 and P-14 settled. A Workshop change, outside the milestone plans. The brief came from the reviewer chat (`Dev\pr-in-progress\PR-20 brief.md`, outside the repo, SHA-256 `46e7bce453df62fbd2dd696e84fd65b35c043d670cfea8c4a48cad98bbb3df69`).
 
-- PR title: `Workshop (#20): threat model layout, the Fingerprint and name-rules modules`.
+- PR title: `Workshop (#22): threat model layout, the Fingerprint and name-rules modules`. The brief, the commits, the branch and this file's name say #20 (see "Drift from the plan").
 - Branch: `workshop/pr20-threat-model-and-modules`, off `main` at `d101ec0` (the merge of #19).
 - Intent: none. This is not a milestone or a feature.
 - Registry rows settled: M-2 and M-3 (logged by the reviewer in this PR's registry update).
@@ -104,6 +104,16 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
 - **The import scan's directory and policy lines in commit 2.** Every entry in `engine/src` must be listed and every allowance used, so commit 2 lists what the code imported then: `directory/` may import `policy/`, and `policy/` may import `canonical/`, `directory/` and `request/`. Commit 3 changes both lines to the table above. The change between the two commits is the M-3 fix.
 - **The scan checks that every allowance is used.** Without that, widening a line (for example letting the directory import policy again) would fail no test. Sweep entry F16 is that case.
 - **`purity.test.ts` names two type policy files from parts.** Written out as quoted paths, they trip the scan in `type-imports.test.ts`, as that file explains. Seen on the first test run of commit 3.
+- **The PR is #22, not #20.** The brief named it #20, but two Dependabot PRs opened first and took #20 and #21, so GitHub numbered this one #22. The title and this plan say #22. The commits, the branch and this file's name keep #20, because renaming pushed commits needs a force push, which is not allowed (registry `#22 P-16`).
+- **Three changes the Changes section leaves out** (registry `#22 P-19`):
+  - `engine/test/unit/policy/agent-permission.test.ts`: its `OWNER_ROLE` import and one comment point at `name-rules.ts` (commit 3).
+  - `engine/test/unit/name-rules/name-rules.test.ts`: its header comment was rewritten for the new path (commit 3).
+  - S21c was run in the sweep as well as the list under Verification, because its replace text changed (it now imports `../name-rules/name-rules.ts`). 34 entries ran, all caught.
+- **Round 1 fix commit.** It brings the reviewer's registry and the review record `docs/reviews/PR-22.md`, copied by hash, and four small edits:
+  - section 4 of `docs/reviews/README.md` no longer points at the private Module Map (`#22 P-15`)
+  - threat row P12's Check it names `engine/test/unit/name-rules/name-rules.test.ts` (`#22 P-18`)
+  - the sample in `purity.test.ts` names `../policy/combine.ts`, so no old path is left outside `docs/plans/` and `docs/reviews/` (`#22 P-20`)
+  - the PR number fix in this plan (`#22 P-16`)
 
 ## Items
 

@@ -43,7 +43,7 @@ Each parked issue carries one or two lines on why it waits, and its trigger or f
 
 ## 4. The issue registry
 
-`docs/reviews/issue-registry.md` holds every issue from every review and every follow-up, open and closed. Its fields: ID (`#<PR> <record ID>`), kind, grade, area, module (the module or Workshop part on the Module Map that the issue sits in), impact, the issue, the decision and why, when, status, and settled by.
+`docs/reviews/issue-registry.md` holds every issue from every review and every follow-up, open and closed. Its fields: ID (`#<PR> <record ID>`), kind, grade, area, module (the module or Workshop part the issue sits in, one of the values below), impact, the issue, the decision and why, when, status, and settled by.
 
 | Kind | What it covers |
 |---|---|

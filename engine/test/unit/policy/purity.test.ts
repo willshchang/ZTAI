@@ -348,7 +348,7 @@ test('ordinary words and allowed imports do not trip it', () => {
       'const temporalOrder = AbortSignals + TemporalOrder;',
       "import type { Request } from '../request/types.ts';",
       "import { combine } from './combine.ts';",
-      "import { NAME_PATTERN } from '../policy/names.ts';",
+      "import { NAME_PATTERN } from '../policy/combine.ts';",
       "import type { Directory } from '../directory/types.ts';",
       "export type { Outcome } from './types.ts';",
       "export const text = 'from here on';",
