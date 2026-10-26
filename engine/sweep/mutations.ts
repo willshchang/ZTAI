@@ -294,8 +294,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "S21b",
-    file: "engine/src/policy/names.ts",
-    what: "a non-relative import in policy",
+    file: "engine/src/name-rules/name-rules.ts",
+    what: "a non-relative import in the name rules",
     find: "export const NAME_PATTERN",
     replace: "import { hostname } from 'node:os';\nexport const HOST = hostname;\nexport const NAME_PATTERN",
   },
@@ -304,7 +304,7 @@ export const MUTATIONS: readonly Mutation[] = [
     file: "engine/src/policy/version.ts",
     what: "a dynamic import in policy",
     find: "export const POLICY_COMMIT_VARIABLE",
-    replace: "export const lazy = () => import('./names.ts');\nexport const POLICY_COMMIT_VARIABLE",
+    replace: "export const lazy = () => import('../name-rules/name-rules.ts');\nexport const POLICY_COMMIT_VARIABLE",
   },
   {
     id: "S21d",
@@ -1087,14 +1087,14 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "R35",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "let the policy name rule drift from the validator",
     find: "export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;",
     replace: "export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,64}$/;",
   },
   {
     id: "R36",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "let the policy id rule drift from the validator",
     find: "export const ID_PATTERN = /^[\\x21-\\x7E]{1,255}$/;",
     replace: "export const ID_PATTERN = /^[\\x20-\\x7E]{1,255}$/;",
@@ -2138,11 +2138,11 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "    flags.push(Object.freeze({ blocked_on: blocked_on as FrictionFlag['blocked_on'], code }));",
     replace: "    flags.push(raw as unknown as FrictionFlag);",
   },
-  // M1-4 follow-up (#12): the owner role name lives in names.ts, read by
+  // M1-4 follow-up (#12): the owner role name lives in name-rules.ts, read by
   // the directory and by Agent permission.
   {
     id: "B1",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "the owner role name is changed",
     find: "export const OWNER_ROLE = 'owner';",
     replace: "export const OWNER_ROLE = 'owners';",
@@ -3885,5 +3885,27 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "module scan: an import that leaves engine/src is allowed",
     find: "          found.push(`${where} import leaves engine/src`);\n",
     replace: "",
+  },
+  // The name rules in their own module (registry M-3).
+  {
+    id: "F16",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: the directory may import policy again",
+    find: "  'directory': ['name-rules'],",
+    replace: "  'directory': ['name-rules', 'policy'],",
+  },
+  {
+    id: "F17",
+    file: "eslint.config.mjs",
+    what: "lint: drop name-rules.ts from the pure rules",
+    find: "      'engine/src/name-rules/name-rules.ts',\n",
+    replace: "",
+  },
+  {
+    id: "F18",
+    file: "engine/test/unit/policy/purity.test.ts",
+    what: "scan: name-rules.ts is no longer an exception that must import nothing",
+    find: "const PURE_FILES = ['canonical/canonical.ts', 'name-rules/name-rules.ts'];",
+    replace: "const PURE_FILES = ['canonical/canonical.ts'];",
   },
 ];

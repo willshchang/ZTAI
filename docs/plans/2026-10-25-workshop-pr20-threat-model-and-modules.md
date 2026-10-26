@@ -1,8 +1,8 @@
-# Plan: Workshop (#20), the threat model layout, the Fingerprint module and the names module
+# Plan: Workshop (#20), the threat model layout, the Fingerprint module and the name-rules module
 
 Accepted by Will on 2026-10-25, with option A for both decisions (decision 2 widened, below) and Items P-11, P-13 and P-14 settled. A Workshop change, outside the milestone plans. The brief came from the reviewer chat (`Dev\pr-in-progress\PR-20 brief.md`, outside the repo, SHA-256 `46e7bce453df62fbd2dd696e84fd65b35c043d670cfea8c4a48cad98bbb3df69`).
 
-- PR title: `Workshop (#20): threat model layout, the Fingerprint and names modules`.
+- PR title: `Workshop (#20): threat model layout, the Fingerprint and name-rules modules`.
 - Branch: `workshop/pr20-threat-model-and-modules`, off `main` at `d101ec0` (the merge of #19).
 - Intent: none. This is not a milestone or a feature.
 - Registry rows settled: M-2 and M-3 (logged by the reviewer in this PR's registry update).
@@ -34,9 +34,9 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
    | `canonical/` | nothing |
    | `fingerprint/` | `canonical/` |
    | `request/` | `canonical/`, `fingerprint/` |
-   | `names/` | nothing |
-   | `directory/` | `names/` |
-   | `policy/` | `canonical/`, `names/`, `directory/`, `request/` |
+   | `name-rules/` | nothing |
+   | `directory/` | `name-rules/` |
+   | `policy/` | `canonical/`, `name-rules/`, `directory/`, `request/` |
    | `index.ts` | nothing |
 
    Type-only imports count. No package is added.
@@ -60,16 +60,16 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
 - Threat row P3, Check it: `engine/test/unit/canonical/`, `engine/test/unit/fingerprint/`, `engine/test/unit/request/`, `engine/test/unit/policy/blast-radius.test.ts`.
 - The F entries for the fingerprint, and the import scan with its F entries.
 
-**Commit 3: the names module (`chore:`), settles M-3.**
-- `engine/src/policy/names.ts` moves to `engine/src/names/names.ts`, which imports nothing. Its header comment says why it has its own module.
+**Commit 3: the name-rules module (`chore:`), settles M-3.**
+- `engine/src/policy/names.ts` moves to `engine/src/name-rules/name-rules.ts`, which imports nothing. Its header comment says why it has its own module.
 - The six importers point at it: `policy/access.ts`, `agent-permission.ts`, `base.ts`, `registry.ts`, `version.ts` and `directory/static.ts`.
-- `names.test.ts` moves to `engine/test/unit/names/`.
-- Guard file `eslint.config.mjs`: `engine/src/names/names.ts` joins the files held to the purity rules, and the comment above them names both files.
-- `purity.test.ts`: `PURE_FILES` holds both files. Without the exceptions, the scan reports exactly the imports of those two files. The sample tree gains a `names/names.ts` that imports.
-- `lint-rules.test.ts`: the banned samples also run against `engine/src/names/names.ts`, and the real file is linted.
+- `names.test.ts` moves to `engine/test/unit/name-rules/name-rules.test.ts`.
+- Guard file `eslint.config.mjs`: `engine/src/name-rules/name-rules.ts` joins the files held to the purity rules, and the comment above them names both files.
+- `purity.test.ts`: `PURE_FILES` holds both files. Without the exceptions, the scan reports exactly the imports of those two files. The sample tree gains a `name-rules/name-rules.ts` that imports.
+- `lint-rules.test.ts`: the banned samples also run against `engine/src/name-rules/name-rules.ts`, and the real file is linted.
 - Sweep: S21b, R35, R36 and B1 move to the new path. Two F entries drop the new file from the lint rules and from the scan.
 - Threat row E8, Status: it names both files that policy may import a value from, and says the lint rules cover the two folders and those two files.
-- The import scan gains the `names/`, `directory/` and `policy/` lines.
+- The import scan gains the `name-rules/`, `directory/` and `policy/` lines.
 
 **Commit 4: the registry field and the stale line (`docs:`).**
 - `docs/reviews/README.md`, section 4: Module joins the fields, with the allowed values.
@@ -78,7 +78,7 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
 
 **Allowed Module values**, for section 4:
 
-- Engine: People and tickets; ReQ app; API and sign-in; Hook gate; CLI, MCP, SDK; Intake; Canonical; Fingerprint; Names; Policy; Directory; Lifecycle; Friction reports; Executor (Graph); Decision record; Store (Postgres); Outage alert and push; Demo.
+- Engine: People and tickets; ReQ app; API and sign-in; Hook gate; CLI, MCP, SDK; Intake; Canonical; Fingerprint; Name rules; Policy; Directory; Lifecycle; Friction reports; Executor (Graph); Decision record; Store (Postgres); Outage alert and push; Demo.
 - Workshop: Intent and plans; Guards; Policy skills; CI; Mutation sweep; Cleaner and QA checks; Verifier agent; Review and registry; Handoff and relay; Clean room; Repo layout and ADRs (also the threat model and the proposal); Control Panel and docs.
 
 ## Steps
@@ -86,7 +86,7 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
 1. Commit this plan (`docs:`).
 2. Commit 1: copy, hash three times, run the rebuild check.
 3. Commit 2: move the code and tests, add the import scan and the F entries, update P3.
-4. Commit 3: move `names.ts`, update the scans, lint config, sweep entries and E8.
+4. Commit 3: move `names.ts` to `name-rules/`, update the scans, lint config, sweep entries and E8.
 5. Commit 4: section 4 and the P-11 sentence.
 6. Run the checks below, then the `verifier` subagent, then write the handoff.
 7. `git push -u origin workshop/pr20-threat-model-and-modules`, then `gh pr create`. Will merges.
@@ -97,6 +97,13 @@ Behaviour does not change. Only file paths, imports, scans and docs change.
 - `npm run sweep -- <ids>` on a clean tree: every F entry, and S21b, R35, R36, B1, R31 to R34, Z13, S21d to S21i.
 - `git diff --name-only main`: `eslint.config.mjs` is expected to be the only guard file.
 - A grep for `canonical/fingerprint` and `policy/names` outside `docs/plans/` and `docs/reviews/` returns nothing.
+
+## Drift from the plan
+
+- **The module is named `name-rules`, not `names`.** Will changed the name during the build, before commit 3: `engine/src/name-rules/name-rules.ts`, the tests in `engine/test/unit/name-rules/`, and the same name in the importers, `eslint.config.mjs`, `purity.test.ts`, `lint-rules.test.ts`, the import scan, the sweep entries and threat row E8. The Module value is "Name rules". This plan was updated to match.
+- **The import scan's directory and policy lines in commit 2.** Every entry in `engine/src` must be listed and every allowance used, so commit 2 lists what the code imported then: `directory/` may import `policy/`, and `policy/` may import `canonical/`, `directory/` and `request/`. Commit 3 changes both lines to the table above. The change between the two commits is the M-3 fix.
+- **The scan checks that every allowance is used.** Without that, widening a line (for example letting the directory import policy again) would fail no test. Sweep entry F16 is that case.
+- **`purity.test.ts` names two type policy files from parts.** Written out as quoted paths, they trip the scan in `type-imports.test.ts`, as that file explains. Seen on the first test run of commit 3.
 
 ## Items
 

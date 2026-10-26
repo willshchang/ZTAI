@@ -12,7 +12,7 @@ import {
   readFrictionFlags,
   toPolicyInput,
 } from './base.ts';
-import { NAME_PATTERN } from './names.ts';
+import { NAME_PATTERN } from '../name-rules/name-rules.ts';
 import type { Facts, MayDecideResult, PolicyResult, TypePolicy } from './types.ts';
 
 export class RegistryError extends Error {

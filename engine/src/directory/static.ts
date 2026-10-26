@@ -5,7 +5,7 @@
 // Every lookup is a Map.get. A plain object lookup would find "constructor"
 // or "__proto__" on any object, and those are legal ids.
 
-import { ID_PATTERN, NAME_PATTERN, OWNER_ROLE } from '../policy/names.ts';
+import { ID_PATTERN, NAME_PATTERN, OWNER_ROLE } from '../name-rules/name-rules.ts';
 import type { AgentFact, Directory, PersonFact } from './types.ts';
 
 export interface TeamData {

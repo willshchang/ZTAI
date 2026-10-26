@@ -23,8 +23,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'canonical': [],
   'fingerprint': ['canonical'],
   'request': ['canonical', 'fingerprint'],
-  'directory': ['policy'],
-  'policy': ['canonical', 'directory', 'request'],
+  'name-rules': [],
+  'directory': ['name-rules'],
+  'policy': ['canonical', 'name-rules', 'directory', 'request'],
   'index.ts': [],
 };
 
@@ -102,13 +103,15 @@ test('every entry on the list exists and every allowance is used', () => {
 });
 
 test('the foundation imports nothing above it', () => {
-  // Said out loud, from the real tree: Canonical imports nothing in the
-  // engine, Fingerprint only Canonical, and nothing imports Fingerprint
-  // but Intake.
+  // Said out loud, from the real tree: Canonical and the name rules import
+  // nothing in the engine, Fingerprint only Canonical, nothing imports
+  // Fingerprint but Intake, and the directory imports only the name rules.
   const { edges } = scan(SRC, ALLOWED);
   assert.deepEqual(edges.filter((edge) => edge.startsWith('canonical ->')), []);
+  assert.deepEqual(edges.filter((edge) => edge.startsWith('name-rules ->')), []);
   assert.deepEqual(edges.filter((edge) => edge.startsWith('fingerprint ->')), ['fingerprint -> canonical']);
   assert.deepEqual(edges.filter((edge) => edge.endsWith('-> fingerprint')), ['request -> fingerprint']);
+  assert.deepEqual(edges.filter((edge) => edge.startsWith('directory ->')), ['directory -> name-rules']);
 });
 
 test('the scan catches each kind of import it does not allow, and leaves the allowed ones alone', () => {

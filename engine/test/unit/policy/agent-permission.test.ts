@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { LAB_DIRECTORY } from '../../../src/directory/lab.ts';
 import { createStaticDirectory } from '../../../src/directory/static.ts';
-import { OWNER_ROLE } from '../../../src/policy/names.ts';
+import { OWNER_ROLE } from '../../../src/name-rules/name-rules.ts';
 import { REQUEST_TYPES } from '../../../src/policy/request-types.ts';
 import type { Facts, PolicyResult } from '../../../src/policy/types.ts';
 import type { Request } from '../../../src/request/types.ts';
@@ -307,7 +307,7 @@ test('an agent can not aim at a tenant Owner', () => {
 
 test('everyone the directory lists as a tenant Owner is a protected user', () => {
   // The fallback asks the directory who the Owners are; the protected user
-  // check reads the role on the person. Both use one role name (names.ts),
+  // check reads the role on the person. Both use one role name (name-rules.ts),
   // so nobody on the fallback list can be left in an agent's reach.
   const directories = [
     LAB_DIRECTORY,

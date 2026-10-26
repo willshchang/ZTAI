@@ -1,11 +1,11 @@
-// policy/names.ts holds its own copy of the name rule and the id rule, so
-// the policy folder imports nothing but types from the validator. This test
-// fails if the two copies drift apart.
+// name-rules/name-rules.ts holds its own copy of the name rule and the id
+// rule, so the policy folder imports nothing but types from the validator.
+// This test fails if the two copies drift apart.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ID_PATTERN, NAME_PATTERN } from '../../../src/policy/names.ts';
+import { ID_PATTERN, NAME_PATTERN } from '../../../src/name-rules/name-rules.ts';
 import { ID, NAME } from '../../../src/request/validate.ts';
 
 test('the name rule is the same in policy and in the validator', () => {
