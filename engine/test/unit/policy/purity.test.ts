@@ -53,11 +53,11 @@ const BANNED: readonly (readonly [string, RegExp])[] = [
   ['module-level let or var', /^(?:export\s+)?(?:let|var)\b/],
 ];
 
-// The one file outside the two folders that policy may import a value
-// from: canonical JSON, which is pure itself. It is scanned with the same
-// word list and must import nothing at all, so the exception can't go
-// stale.
-const PURE_FILES = ['canonical/canonical.ts'];
+// The two files outside the two folders that policy or the directory may
+// import a value from: canonical JSON and the name rules, which are pure
+// themselves. Each is scanned with the same word list and must import
+// nothing at all, so the exceptions can't go stale.
+const PURE_FILES = ['canonical/canonical.ts', 'name-rules/name-rules.ts'];
 
 // Matched against the whole file, not line by line, so an import wrapped
 // over several lines is seen. Group 1 is what sits between the keyword and
@@ -140,12 +140,27 @@ test('no notice or message for a person holds a banned word', () => {
   }
 });
 
-test('policy does import canonical JSON, and only the named exception lets it', () => {
-  // Without the exception the same scan reports that one import and
-  // nothing else.
-  const without = scan(SRC, PURE_FOLDERS);
-  assert.equal(without.length, 1);
-  assert.match(without[0] ?? '', /^policy\/base\.ts:\d+ import leaves the pure folders$/);
+test('the two files are imported, and each named exception lets only its own imports', () => {
+  // Without an exception the same scan reports the imports it lets, and
+  // nothing else: canonical JSON in base.ts, the name rules in six files.
+  const files = (found: readonly string[]): string[] => {
+    for (const line of found) assert.match(line, /^[\w/-]+\.ts:\d+ import leaves the pure folders$/);
+    return found.map((line) => line.replace(/:\d+ .*$/, ''));
+  };
+  // Named from parts: written out as one quoted path, the two type policy
+  // files would trip the scan for their importers (type-imports.test.ts).
+  const inPolicy = (file: string): string => `policy/${file}`;
+  const NAME_RULES_IMPORTERS = [
+    'directory/static.ts',
+    inPolicy('access.ts'),
+    inPolicy('agent-permission.ts'),
+    'policy/base.ts',
+    'policy/registry.ts',
+    'policy/version.ts',
+  ];
+  assert.deepEqual(files(scan(SRC, PURE_FOLDERS, ['canonical/canonical.ts'])), NAME_RULES_IMPORTERS);
+  assert.deepEqual(files(scan(SRC, PURE_FOLDERS, ['name-rules/name-rules.ts'])), ['policy/base.ts']);
+  assert.equal(scan(SRC, PURE_FOLDERS).length, NAME_RULES_IMPORTERS.length + 1);
 });
 
 test('the scan reads the real files', () => {
@@ -248,6 +263,9 @@ test('the scan catches each banned word, an outside import and a leaving import'
     mkdirSync(join(root, 'canonical'));
     const canonical = ["import { x } from './other.ts';", 'const now = Date.now();', 'let kept = 0;'];
     writeFileSync(join(root, 'canonical', 'canonical.ts'), `${canonical.join('\n')}\n`);
+    // The name rules: the same, allowed as a value import, must import nothing.
+    mkdirSync(join(root, 'name-rules'));
+    writeFileSync(join(root, 'name-rules', 'name-rules.ts'), "export { x } from '../canonical/canonical.ts';\n");
     const uses = [
       "import { canonicalize } from '../canonical/canonical.ts';",
       "import { y } from '../canonical/other.ts';",
@@ -262,6 +280,7 @@ test('the scan catches each banned word, an outside import and a leaving import'
       'canonical/canonical.ts:2 Date',
       'canonical/canonical.ts:3 module-level let or var',
       'directory/bad.ts:1 Date',
+      'name-rules/name-rules.ts:1 import in a file that must import nothing',
       'policy/bad.ts:1 Date',
       'policy/bad.ts:10 globalThis',
       'policy/bad.ts:11 performance',
@@ -329,7 +348,7 @@ test('ordinary words and allowed imports do not trip it', () => {
       'const temporalOrder = AbortSignals + TemporalOrder;',
       "import type { Request } from '../request/types.ts';",
       "import { combine } from './combine.ts';",
-      "import { NAME_PATTERN } from '../policy/names.ts';",
+      "import { NAME_PATTERN } from '../policy/combine.ts';",
       "import type { Directory } from '../directory/types.ts';",
       "export type { Outcome } from './types.ts';",
       "export const text = 'from here on';",

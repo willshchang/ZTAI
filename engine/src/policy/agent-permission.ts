@@ -11,7 +11,7 @@
 //
 // Only the registry's wiring (request-types.ts) imports this file.
 
-import { ID_PATTERN, OWNER_ROLE } from './names.ts';
+import { ID_PATTERN, OWNER_ROLE } from '../name-rules/name-rules.ts';
 import type { Facts, FrictionFlag, PolicyInput, TypeOutcome, TypePolicy } from './types.ts';
 
 // The team that decides every request of this type.

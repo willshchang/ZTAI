@@ -25,8 +25,10 @@ async function rulesFor(code: string, file: string): Promise<string[]> {
 
 const POLICY = 'engine/src/policy/example.ts';
 const DIRECTORY = 'engine/src/directory/example.ts';
-// The one file outside the two folders that policy imports a value from.
+// The two files outside the two folders that policy or the directory
+// imports a value from.
 const CANONICAL = 'engine/src/canonical/canonical.ts';
+const NAME_RULES = 'engine/src/name-rules/name-rules.ts';
 
 const BANNED: readonly (readonly [string, string])[] = [
   ['export const a = process.env.X;', 'no-restricted-globals'],
@@ -63,14 +65,14 @@ const BANNED: readonly (readonly [string, string])[] = [
   ['export const a = Math.random();', 'no-restricted-properties'],
   ["export const a = eval('1');", 'no-eval'],
   ["export const a = new Function('return 1');", 'no-new-func'],
-  ["export const a = () => import('./names.ts');", 'no-restricted-syntax'],
+  ["export const a = () => import('../name-rules/name-rules.ts');", 'no-restricted-syntax'],
   ['export async function a(): Promise<number> { return 1; }', 'no-restricted-syntax'],
   ['export const a = async (): Promise<number> => 1;', 'no-restricted-syntax'],
 ];
 
 test('each impure use is an error in the policy folder and the directory folder', async () => {
   for (const [code, rule] of BANNED) {
-    for (const file of [POLICY, DIRECTORY, CANONICAL]) {
+    for (const file of [POLICY, DIRECTORY, CANONICAL, NAME_RULES]) {
       const rules = await rulesFor(code, file);
       assert.ok(rules.includes(rule), `${file}: ${code} gave [${rules.join(', ')}]`);
     }
@@ -103,7 +105,7 @@ test('the words alone are fine: in a comment, a message or a name', async () => 
 test('the rules are scoped: the same code is not an error elsewhere in the engine', async () => {
   for (const file of [
     'engine/src/record/example.ts',
-    'engine/src/canonical/fingerprint.ts',
+    'engine/src/fingerprint/fingerprint.ts',
     'engine/test/unit/policy/example.test.ts',
   ]) {
     const rules = await rulesFor('export const a = Date.now() + Math.random();', file);
@@ -116,6 +118,7 @@ test('the real policy and directory files pass these rules', async () => {
     'engine/src/policy/**/*.ts',
     'engine/src/directory/**/*.ts',
     CANONICAL,
+    NAME_RULES,
   ]);
   assert.ok(results.length >= 10);
   for (const result of results) {

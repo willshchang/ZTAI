@@ -294,8 +294,8 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "S21b",
-    file: "engine/src/policy/names.ts",
-    what: "a non-relative import in policy",
+    file: "engine/src/name-rules/name-rules.ts",
+    what: "a non-relative import in the name rules",
     find: "export const NAME_PATTERN",
     replace: "import { hostname } from 'node:os';\nexport const HOST = hostname;\nexport const NAME_PATTERN",
   },
@@ -304,7 +304,7 @@ export const MUTATIONS: readonly Mutation[] = [
     file: "engine/src/policy/version.ts",
     what: "a dynamic import in policy",
     find: "export const POLICY_COMMIT_VARIABLE",
-    replace: "export const lazy = () => import('./names.ts');\nexport const POLICY_COMMIT_VARIABLE",
+    replace: "export const lazy = () => import('../name-rules/name-rules.ts');\nexport const POLICY_COMMIT_VARIABLE",
   },
   {
     id: "S21d",
@@ -1087,14 +1087,14 @@ export const MUTATIONS: readonly Mutation[] = [
   },
   {
     id: "R35",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "let the policy name rule drift from the validator",
     find: "export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;",
     replace: "export const NAME_PATTERN = /^[a-z][a-z0-9_]{0,64}$/;",
   },
   {
     id: "R36",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "let the policy id rule drift from the validator",
     find: "export const ID_PATTERN = /^[\\x21-\\x7E]{1,255}$/;",
     replace: "export const ID_PATTERN = /^[\\x20-\\x7E]{1,255}$/;",
@@ -2138,11 +2138,11 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "    flags.push(Object.freeze({ blocked_on: blocked_on as FrictionFlag['blocked_on'], code }));",
     replace: "    flags.push(raw as unknown as FrictionFlag);",
   },
-  // M1-4 follow-up (#12): the owner role name lives in names.ts, read by
+  // M1-4 follow-up (#12): the owner role name lives in name-rules.ts, read by
   // the directory and by Agent permission.
   {
     id: "B1",
-    file: "engine/src/policy/names.ts",
+    file: "engine/src/name-rules/name-rules.ts",
     what: "the owner role name is changed",
     find: "export const OWNER_ROLE = 'owner';",
     replace: "export const OWNER_ROLE = 'owners';",
@@ -3776,5 +3776,136 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "assert.ok(!text.includes(SHELL_TILDE_BLOCK),",
     replace: "assert.ok(true,",
     suite: "claude-hooks",
+  },
+  // Workshop (#20): the fingerprint, swept by hand in PR 6 before this list
+  // existed, now in its own module, and Intake's part of it.
+  {
+    id: "F1",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: the action leaves the hash",
+    find: "const hashed = { action, params, blast_radius };",
+    replace: "const hashed = { params, blast_radius };",
+  },
+  {
+    id: "F2",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: the blast radius is sorted, so its order is lost",
+    find: "const hashed = { action, params, blast_radius };",
+    replace: "const hashed = { action, params, blast_radius: [...blast_radius].sort() };",
+  },
+  {
+    id: "F3",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: every field of the input reaches the hash",
+    find: "const hashed = { action, params, blast_radius };",
+    replace: "const hashed = { ...input };",
+  },
+  {
+    id: "F4",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: an action that is not a string is let through",
+    find: "    throw new CanonicalError('the action must be a string');\n",
+    replace: "",
+  },
+  {
+    id: "F5",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: parameters that are not an object are let through",
+    find: "    throw new CanonicalError('the parameters must be an object');\n",
+    replace: "",
+  },
+  {
+    id: "F6",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: a blast radius that is not a list of strings is let through",
+    find: "    throw new CanonicalError('the blast radius must be a list of strings');\n",
+    replace: "",
+  },
+  {
+    id: "F7",
+    file: "engine/src/fingerprint/fingerprint.ts",
+    what: "fingerprint: the hash is over plain JSON, not the canonical text",
+    find: ".update(canonicalize(hashed), 'utf8')",
+    replace: ".update(JSON.stringify(hashed), 'utf8')",
+  },
+  {
+    id: "F8",
+    file: "engine/src/request/fingerprint.ts",
+    what: "request fingerprint: the reason enters the hash",
+    find: "    params: request.params,\n",
+    replace: "    params: { ...request.params, reason: request.reason },\n",
+  },
+  {
+    id: "F9",
+    file: "engine/src/request/fingerprint.ts",
+    what: "request fingerprint: the type enters the hash",
+    find: "    action: request.action,\n",
+    replace: "    action: `${request.type}:${request.action}`,\n",
+  },
+  // The import scan: every entry in engine/src imports only what its line
+  // on the list allows.
+  {
+    id: "F10",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: any import between entries is allowed",
+    find: "if (!(allowed[entry] ?? []).includes(to)) found.push(`${where} imports ${to}`);",
+    replace: "",
+  },
+  {
+    id: "F11",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: an entry that is not on the list passes",
+    find: "      found.push(`${entry.name} is not on the list`);\n      continue;\n",
+    replace: "",
+  },
+  {
+    id: "F12",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: an import wrapped over several lines is missed",
+    find: "([^'\";]*?)\\bfrom",
+    replace: "([^'\";\\n]*?)\\bfrom",
+  },
+  {
+    id: "F13",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: a dynamic import is missed",
+    find: "const PATTERNS = [IMPORT_FROM, BARE_IMPORT, DYNAMIC_IMPORT];",
+    replace: "const PATTERNS = [IMPORT_FROM, BARE_IMPORT];",
+  },
+  {
+    id: "F14",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: a type-only import is skipped",
+    find: "        const target = match[2] ?? '';\n",
+    replace: "        const target = match[2] ?? '';\n        if (/^\\s+type\\b/.test(match[1] ?? '')) continue;\n",
+  },
+  {
+    id: "F15",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: an import that leaves engine/src is allowed",
+    find: "          found.push(`${where} import leaves engine/src`);\n",
+    replace: "",
+  },
+  // The name rules in their own module (registry M-3).
+  {
+    id: "F16",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: the directory may import policy again",
+    find: "  'directory': ['name-rules'],",
+    replace: "  'directory': ['name-rules', 'policy'],",
+  },
+  {
+    id: "F17",
+    file: "eslint.config.mjs",
+    what: "lint: drop name-rules.ts from the pure rules",
+    find: "      'engine/src/name-rules/name-rules.ts',\n",
+    replace: "",
+  },
+  {
+    id: "F18",
+    file: "engine/test/unit/policy/purity.test.ts",
+    what: "scan: name-rules.ts is no longer an exception that must import nothing",
+    find: "const PURE_FILES = ['canonical/canonical.ts', 'name-rules/name-rules.ts'];",
+    replace: "const PURE_FILES = ['canonical/canonical.ts'];",
   },
 ];

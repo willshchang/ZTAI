@@ -5,7 +5,7 @@
 // environment itself: the caller hands the variables in, which keeps the
 // policy folder free of anything but plain functions.
 
-import { NAME_PATTERN } from './names.ts';
+import { NAME_PATTERN } from '../name-rules/name-rules.ts';
 
 export const POLICY_COMMIT_VARIABLE = 'ZTAI_POLICY_COMMIT';
 

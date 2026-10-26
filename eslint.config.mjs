@@ -67,8 +67,10 @@ export default defineConfig(
     files: [
       'engine/src/policy/**/*.ts',
       'engine/src/directory/**/*.ts',
-      // The one file outside the two folders that policy imports a value from.
+      // The two files outside the two folders that policy or the directory
+      // imports a value from.
       'engine/src/canonical/canonical.ts',
+      'engine/src/name-rules/name-rules.ts',
     ],
     rules: {
       'no-restricted-globals': [

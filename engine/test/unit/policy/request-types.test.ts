@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { fingerprintRequest } from '../../../src/canonical/fingerprint.ts';
 import { LAB_DIRECTORY, LAB_DIRECTORY_DATA } from '../../../src/directory/lab.ts';
 import { BASE_FRICTION_CODES } from '../../../src/policy/base.ts';
 import { REQUEST_TYPES } from '../../../src/policy/request-types.ts';
 import type { Facts, PolicyResult } from '../../../src/policy/types.ts';
+import { fingerprintRequest } from '../../../src/request/fingerprint.ts';
 import type { Request } from '../../../src/request/types.ts';
 import { NOT_PAUSED, PAUSED, checkBaseRules, checkNoMemory, looseDirectory, person, agent } from './fixtures.ts';
 import type { TypeSample } from './fixtures.ts';

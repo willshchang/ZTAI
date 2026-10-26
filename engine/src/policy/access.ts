@@ -10,7 +10,7 @@
 //
 // Only the registry's wiring (request-types.ts) imports this file.
 
-import { ID_PATTERN } from './names.ts';
+import { ID_PATTERN } from '../name-rules/name-rules.ts';
 import type { Facts, FrictionFlag, PolicyInput, Tier, TypeOutcome, TypePolicy } from './types.ts';
 
 const ACTION = 'add_group_member';

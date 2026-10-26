@@ -16,8 +16,8 @@
 
 import { canonicalize } from '../canonical/canonical.ts';
 import type { AgentFact, Directory, PersonFact } from '../directory/types.ts';
+import { ID_PATTERN, NAME_PATTERN } from '../name-rules/name-rules.ts';
 import { combine, RULE_NO_OUTCOME, RULE_PAUSED, RULE_UNKNOWN_TIER } from './combine.ts';
-import { ID_PATTERN, NAME_PATTERN } from './names.ts';
 import type {
   Facts,
   FactsStep,

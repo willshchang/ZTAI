@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { CanonicalError } from '../../../src/canonical/canonical.ts';
-import { fingerprint, fingerprintRequest } from '../../../src/canonical/fingerprint.ts';
+import { fingerprint } from '../../../src/fingerprint/fingerprint.ts';
+import { fingerprintRequest } from '../../../src/request/fingerprint.ts';
 import type { Request } from '../../../src/request/types.ts';
 
 const BLAST_RADIUS = [
