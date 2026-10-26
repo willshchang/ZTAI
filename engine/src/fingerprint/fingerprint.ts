@@ -5,13 +5,15 @@
 // The reason, notes, summaries, model-written text and who is asking are
 // never inside it, so none of them can change what is approved (threat
 // model P3).
+//
+// Its own module, so it knows nothing of a request. Intake takes the action
+// and the parameters from a request (request/fingerprint.ts).
 // https://nodejs.org/api/crypto.html
 
 import { createHash } from 'node:crypto';
 
-import type { Request } from '../request/types.ts';
-import { CanonicalError, canonicalize } from './canonical.ts';
-import type { CanonicalObject } from './canonical.ts';
+import { CanonicalError, canonicalize } from '../canonical/canonical.ts';
+import type { CanonicalObject } from '../canonical/canonical.ts';
 
 export interface FingerprintInput {
   readonly action: string;
@@ -39,16 +41,4 @@ export function fingerprint(input: FingerprintInput): string {
   // blast radius keeps its order: it is the order the approver saw.
   const hashed = { action, params, blast_radius };
   return createHash('sha256').update(canonicalize(hashed), 'utf8').digest('hex');
-}
-
-// Takes the action and the parameters from a request and nothing else.
-export function fingerprintRequest(
-  request: Request,
-  blast_radius: readonly string[],
-): string {
-  return fingerprint({
-    action: request.action,
-    params: request.params,
-    blast_radius,
-  });
 }

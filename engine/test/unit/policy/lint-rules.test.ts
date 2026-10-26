@@ -103,7 +103,7 @@ test('the words alone are fine: in a comment, a message or a name', async () => 
 test('the rules are scoped: the same code is not an error elsewhere in the engine', async () => {
   for (const file of [
     'engine/src/record/example.ts',
-    'engine/src/canonical/fingerprint.ts',
+    'engine/src/fingerprint/fingerprint.ts',
     'engine/test/unit/policy/example.test.ts',
   ]) {
     const rules = await rulesFor('export const a = Date.now() + Math.random();', file);
