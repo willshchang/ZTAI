@@ -338,16 +338,16 @@ The database only allows these transitions; anything else is refused.
 ```mermaid
 stateDiagram-v2
     [*] --> received
-    received --> auto_approved: policy auto
     received --> pending: needs a person
+    received --> auto_approved: policy auto
     received --> blocked: policy never
+    pending --> pending: Escalate or Circle back
     pending --> approved: Approve
     pending --> declined: Decline
     pending --> expired: time ran out
-    pending --> pending: Escalate or Circle back
     approved --> expired: approval not used in time
-    auto_approved --> executing
     approved --> executing
+    auto_approved --> executing
     executing --> executed
     executing --> failed: retries used up
     executed --> reverted: Revoke (auto-approvals)

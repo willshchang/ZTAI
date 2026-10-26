@@ -5,14 +5,14 @@
 **Topic:** the eZTrust Engine (ZTAI) and the Workshop around it  
 **Owner:** the reviewer chat (Claude) drafts each update; Claude Code copies it in by hash; Will decides and merges  
 **Source or copy:** source in this repo  
-**Last Updated:** October 26, 2026 (round 1 of #22)  
+**Last Updated:** October 26, 2026 (round 1 of #23)  
 **Related:** `docs/reviews/README.md` (the rules), `docs/reviews/PR-<number>.md` (the record each issue comes from), `docs/THREAT_MODEL.md`
 
 ---
 
 ## Fix day
 
-PR #19 (the ADR docs PR) is 1 and PR #22 (the threat model layout and two modules) is 2. The 4th PR, counting #19 as 1 (dependency updates don't count), is the next fix day. It works through the open issues below, oldest first.
+PR #19 (the ADR docs PR) is 1, PR #22 (the threat model layout and two modules) is 2 and PR #23 (the proposal's diagrams) is 3. The 4th PR, counting #19 as 1 (dependency updates don't count), is the next fix day. It works through the open issues below, oldest first.
 
 ## Open
 
@@ -32,6 +32,9 @@ PR #19 (the ADR docs PR) is 1 and PR #22 (the threat model layout and two module
 | #22 M-1 | Gap | Low | Engine | API and sign-in | Product | The API (proposal B4) has no call to read the decision record, so "who approved this?" is answered only from inside the engine | Parked: found while drawing the module map (Oct 22); the API isn't planned yet | When the API is planned (M1b) | Open |
 | #22 P-17 | Hardening | Low | Engine | Repo layout and ADRs | Workshop | The import scan reads `.ts` files only: a `.js`, `.mjs` or `.mts` file in `engine/src` is not reported as missing from the list, and its imports are not read. None exists today | Parked: report any file in `engine/src` that isn't `.ts` as not allowed, with a sample case and a sweep entry | Fix day | Open |
 | #22 P-21 | Gap | Nit | Workshop | Verifier agent | Workshop | The verifier can't hash a committed file (its hook refuses a pipe and `git show`), so the third hash check of a copied file is the writer's alone | Parked: the reviewer's Linux rerun is the second check | Guard hardening PR | Open |
+| #23 P-22 | Gap | Low | Engine | Lifecycle; Executor (Graph) | Product | If the opposite action of a Revoke fails, B2 has no move for it (`executed --> reverted` assumes it worked) | Open: Will settles it in M1-5's `intent.md`, before the transitions table is built | M1-5 intent | Open |
+| #23 R1-1 | Gap | Low | Engine | Lifecycle | Product | B2 labels `executed --> reverted` "auto-approvals", but a revoked request comes back through `pending` and can be approved by a person and executed again; the transitions table alone can't tell an auto-approval from a re-approved one | Open: M1-5's `intent.md` decides where the auto-approvals-only rule is held (the trigger, a column check, or code) and whether a re-approved request can be revoked | M1-5 intent | Open |
+| #23 R1-2 | Docs | Nit | Docs | Repo layout and ADRs | Docs | The A5 lede writes docs/plans/ without backticks; the reviewer's wording, kept word for word | Parked: a format slip, not a claim | Fix day | Open |
 
 ## Closed
 
@@ -88,8 +91,11 @@ PR #19 (the ADR docs PR) is 1 and PR #22 (the threat model layout and two module
 | #22 P-18 | Docs | Nit | Docs | Repo layout and ADRs | Docs | No threat row's Check it named the name rules' drift test after it moved to `engine/test/unit/name-rules/` | Fixed: threat row P12's Check it names it, since it keeps the policy copy of the id rule equal to the validator's | #22 round 1 fix commit |
 | #22 P-19 | Docs | Nit | Docs | Intent and plans | Docs | The plan's Changes left out the `agent-permission.test.ts` change, the rewritten header of `name-rules.test.ts` and S21c | Fixed: added to the plan's drift section | #22 round 1 fix commit |
 | #22 P-20 | Docs | Nit | Engine | Policy | Docs | Sample text in `purity.test.ts` still named `../policy/names.ts`, so the old path stayed in the tree | Fixed: the sample names `../policy/combine.ts` | #22 round 1 fix commit |
+| #23 P-23 | Docs | Low | Docs | Repo layout and ADRs | Docs | The brief's A5 lede didn't name the paths the text has but the diagram leaves out: a decline, block or timeout also goes back to the source (A7), and a Revoke's opposite action runs through the executor (B2) | Fixed in the PR: the lede names them (Will) | `9fe7437` |
+| #23 P-24 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Step 6 says every step lands on the record, but only some record writes are drawn, and the lede didn't say so | Fixed in the PR: the lede says only some are drawn (Will) | `9fe7437` |
+| #23 R1-3 | Docs | Nit | Docs | Repo layout and ADRs | Docs | On GitHub, B2's `approved --> executing` line ran from the bottom of the diagram back up, because the layout follows the order the moves are written in | Fixed: the same moves, written in the order a request goes through them; only `reverted --> pending` runs back up | #23 round 1 commit |
 
-PRs #10, #11, #15 and #16 (dependency updates) and #1 to #8 (before review records) have no issues here. `P-n` IDs are Items Code raised in its plan or handoff; `M-n` IDs are issues found while drawing the module map.
+PRs #10, #11, #15, #16, #20 and #21 (dependency updates) and #1 to #8 (before review records) have no issues here. `P-n` IDs are Items Code raised in its plan or handoff; `M-n` IDs are issues found while drawing the module map.
 
 ---
 
@@ -98,3 +104,4 @@ PRs #10, #11, #15 and #16 (dependency updates) and #1 to #8 (before review recor
 - **October 21, 2026:** first version, back-filled from the records for #9 to #18 and the follow-ups logged from #18. Grades for #9 to #17 map the records' severities: High and Medium are High here, Low and Nit stay.
 - **October 21, 2026 (later):** #19: its Items P-1 to P-8 and R1-1; F-4, F-5 and F-8 settled by PR #19; F-7 seen again; the fix-day count starts with #19.
 - **October 26, 2026:** #22: the Module column (allowed values in `docs/reviews/README.md` section 4) on every row; #19 P-2 and P-8 placed under Repo layout and ADRs, which also holds the threat model and the proposal; the queued rows logged (M-1 parked; M-2, M-3, P-9 and P-10 closed); Code's Items P-11 to P-21.
+- **October 26, 2026 (later):** #23: Code's Items P-22 (open), P-23 and P-24 (fixed); the reviewer's R1-1 (open), R1-2 (parked) and R1-3 (fixed in round 1); #20 and #21 (Dependabot) have no issues; #23 is 3 in the fix-day count.
