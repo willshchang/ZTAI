@@ -43,7 +43,7 @@ Each parked issue carries one or two lines on why it waits, and its trigger or f
 
 ## 4. The issue registry
 
-`docs/reviews/issue-registry.md` holds every issue from every review and every follow-up, open and closed. Its fields: ID (`#<PR> <record ID>`), kind, grade, area, impact, the issue, the decision and why, when, status, and settled by.
+`docs/reviews/issue-registry.md` holds every issue from every review and every follow-up, open and closed. Its fields: ID (`#<PR> <record ID>`), kind, grade, area, module (the module or Workshop part on the Module Map that the issue sits in), impact, the issue, the decision and why, when, status, and settled by.
 
 | Kind | What it covers |
 |---|---|
@@ -54,6 +54,11 @@ Each parked issue carries one or two lines on why it waits, and its trigger or f
 | **Docs** | Wording that is wrong or stale |
 
 Area is Engine, Workshop, Lab or Docs. Impact is Product (the engine's decision path), Workshop or Docs.
+
+Module is one of the values below. An issue in two modules lists both, separated by "; ".
+
+- **Engine:** People and tickets; ReQ app; API and sign-in; Hook gate; CLI, MCP, SDK; Intake; Canonical; Fingerprint; Name rules; Policy; Directory; Lifecycle; Friction reports; Executor (Graph); Decision record; Store (Postgres); Outage alert and push; Demo.
+- **Workshop:** Intent and plans; Guards; Policy skills; CI; Mutation sweep; Cleaner and QA checks; Verifier agent; Review and registry; Handoff and relay; Clean room; Repo layout and ADRs (also the threat model and the proposal); Control Panel and docs.
 
 Claude Code ends every plan and every handoff with an **Items** section in these fields: each issue it found, with its suggested grade and when. Will and the reviewer decide, and the registry is updated in the same PR.
 

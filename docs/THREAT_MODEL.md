@@ -19,8 +19,8 @@ and status). The full entry for each threat follows the index, with the
 OWASP mapping, where it can hit, the control, the status in full, and
 how to check it.
 
-This file is written in M0, before any engine or app code, so most rows
-are Planned. Each row is updated in the same PR that builds its control,
+This file was first written in M0, before any engine or app code. Each
+row is updated in the same PR that builds its control,
 and a row only becomes Built when a test or check fails if the control
 breaks. Threats and controls come from the proposal
 ([B8](ReQ_Proposal.md#b8-security-model) and
