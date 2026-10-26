@@ -3,7 +3,7 @@
 **Document Type:** Product Proposal (living document)  
 **Author:** Will Chang, Zero Trust AI Engineer  
 **Audience:** Will (owner), future collaborators  
-**Last Updated:** October 21, 2026  
+**Last Updated:** October 26, 2026  
 **Status:** **Mark 1.** Scope agreed for the first build. Earlier drafts (v0.1 to v0.3, renamed from iApprove) are Mark 0. Build method follows Anthropic's AI-native SDLC playbook (B9). Since Oct 3 the product core is the **ZTAI engine**; ReQ is its first app (A1, A10).
 
 **How to read this:** Part A is the product: the ZTAI engine, and what ReQ is and how it should feel. Part B is the Mark 1 build spec: exactly what gets built first, and how. Part C is everything designed for later. If Part B doesn't list it, Mark 1 doesn't build it.
@@ -98,6 +98,14 @@ remembers.
 
 ## A5. How it works
 
+How one request is approved. Dotted lines are a write to the decision record,
+or the answer going back to the source. Only some are drawn: every step lands
+on the record (step 6), and a decline, block or timeout also goes back to the
+source as its answer (A7). A Revoke's opposite action runs through the executor
+(B2), which isn't drawn either. The engine's other parts (the hook gate,
+Canonical, Fingerprint and Directory) and the kill switch are left out; B7 and
+the M1 plan in docs/plans/ cover them.
+
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": false}}}%%
 flowchart LR
@@ -111,15 +119,19 @@ flowchart LR
     exec["Executor<br/>scoped identity"]
     record[("Decision record<br/>hash-chained")]
 
-    src --> intake --> policy
+    src --> intake
+    intake --> policy
     policy -->|"auto"| auto
-    policy -->|"needs a person"| human --> app
+    policy -->|"needs a person"| human
     policy -->|"never"| blocked
-    auto -->|"announced, Revoke"| app
+    human --> app
+    auto -->|"announced"| app
     auto --> exec
     app -->|"approve"| exec
-    exec --> record
-    blocked --> record
+    app -->|"Revoke: back to a person"| human
+    exec -.->|"the answer"| src
+    exec -.->|"result"| record
+    blocked -.->|"recorded"| record
     app -.->|"every action"| record
 ```
 
@@ -128,7 +140,8 @@ flowchart LR
    agent, and on behalf of whom), the action, its exact parameters, and why.
 3. **Policy.** Code sets the tier and the people entitled to decide.
 4. **Decide.** Auto-approvals run at once and are announced. Everything else
-   goes only to the entitled approvers, who act in the app (A6).
+   goes only to the entitled approvers, who act in the app (A6). A Revoke
+   sends the request back to a person.
 5. **Execute.** The engine's executor, with its own scoped identity, makes the
    change (for example adding a user to a group) or hands the decision back to
    the source. The agent that asked never holds credentials for the resource
@@ -325,34 +338,36 @@ The database only allows these transitions; anything else is refused.
 ```mermaid
 stateDiagram-v2
     [*] --> received
-    received --> auto_approved: policy auto
     received --> pending: needs a person
+    received --> auto_approved: policy auto
     received --> blocked: policy never
+    pending --> pending: Escalate or Circle back
     pending --> approved: Approve
     pending --> declined: Decline
     pending --> expired: time ran out
-    pending --> pending: Escalate or Circle back
-    auto_approved --> executing
+    approved --> expired: approval not used in time
     approved --> executing
+    auto_approved --> executing
     executing --> executed
     executing --> failed: retries used up
     executed --> reverted: Revoke (auto-approvals)
+    reverted --> pending: sent to a person
     blocked --> [*]
     declined --> [*]
     expired --> [*]
     failed --> [*]
-    reverted --> [*]
 ```
 
 - **Expiry:** each request type sets how long a request may wait; agent
-  approvals expire within minutes of being granted if not used.
+  approvals expire within minutes of being granted if not used. An approval
+  not used before it expires moves the request from `approved` to `expired`.
 - **Execution:** an outbox table hands approved work to the executor. Every
   execution is idempotent (safe to repeat), retried a few times with backoff,
   and lands as `executed` or a visible `failed` with the reason. Failed is
   never silent; it notifies the approver.
 - **Revoke** (auto-approvals only in Mark 1) runs the opposite action
   (remove the member) through the same executor and sends the request back
-  to a person.
+  to a person (`reverted`, then `pending`): the same request, not a new one.
 - **New requests** always start as `received`; the database refuses any
   other starting state. What was asked (type, action, parameters, requester,
   on behalf of) can't be changed after it is stored.
@@ -748,6 +763,10 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 26, 2026:** A5 and B2 diagrams fact-checked against the text. A5:
+  record writes and the answer to the source are dotted, Revoke goes back to a
+  person, a line names what is left out. B2: `reverted` goes back to
+  `pending`; `approved` can expire.
 - **October 21, 2026: ADR 0008, enforcement where the action executes
   (Workshop (#19)).** A10: the enforcement point is the engine's scoped
   executors, the only holders of credentials for the resource; an agent's own
