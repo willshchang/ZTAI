@@ -75,6 +75,12 @@ The rules for diagrams on GitHub (Will agreed them on Oct 26): GitHub's default 
 - `git diff --name-only main` lists only `docs/ReQ_Proposal.md`, `docs/reviews/PR-20.md`, `docs/reviews/PR-21.md` and this plan.
 - Will checks both diagrams render on GitHub, in light and dark, before the merge.
 
+## Drift from the plan
+
+- **Round 1 (`adc81a0`) replaced the B2 block with the reviewer's reordered one** (R1-3): the same 19 moves, written in the order a request goes through them, so only `reverted --> pending` runs back up the diagram. Checked on fix day 1: the moves at `ba57ae5` and at `adc81a0` are the same set.
+- **Round 1 also copied `docs/reviews/issue-registry.md` and `docs/reviews/PR-23.md` from the reviewer by hash.**
+- Added on fix day 1 (#24), registry #23 P-25.
+
 ## Items
 
 | ID | Kind | Grade | Area | Module | Impact | Issue | Decision | When |
