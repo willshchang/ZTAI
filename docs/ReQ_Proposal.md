@@ -104,7 +104,7 @@ on the record (step 6), and a decline, block or timeout also goes back to the
 source as its answer (A7). A Revoke's opposite action runs through the executor
 (B2), which isn't drawn either. The engine's other parts (the hook gate,
 Canonical, Fingerprint and Directory) and the kill switch are left out; B7 and
-the M1 plan in docs/plans/ cover them.
+the M1 plan in `docs/plans/` cover them.
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": false}}}%%
@@ -326,9 +326,9 @@ standard as production.
 3. Revoke on the earlier auto-approval sends it back to a person.
 4. "Who approved this?" answered from the record in seconds.
 
-**Milestones:** M0 repo, CI and threat model · M1 engine core: policy,
-lifecycle and record · M1b the API and sign-in (B4) · M2 executor and agent ·
-M3 app · M4 deploy to Azure and the Loom. If M4 slips, the demo runs over the
+**Milestones:** M0 repo, CI and threat model; M1 engine core: policy,
+lifecycle and record; M1b the API and sign-in (B4); M2 executor and agent;
+M3 app; M4 deploy to Azure and the Loom. If M4 slips, the demo runs over the
 tailnet (B7) and deploy follows.
 
 ## B2. Request lifecycle
@@ -763,6 +763,8 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **October 26, 2026 (fix day 1):** B1's milestones in plain ASCII;
+  `docs/plans/` formatted in the A5 lede.
 - **October 26, 2026:** A5 and B2 diagrams fact-checked against the text. A5:
   record writes and the answer to the source are dotted, Revoke goes back to a
   person, a line names what is left out. B2: `reverted` goes back to

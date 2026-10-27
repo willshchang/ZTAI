@@ -175,7 +175,7 @@ Kept current as the build goes.
 
 **Still to do, with Will:** live check 3 (a renamed hook file blocks, once for each hook) and live check 4 (a session started inside `engine/`). Rows B4 and B10 say "not yet exercised" for both until then.
 
-**After the reviewer's Linux check** (aligned with Will on 2026-10-13)
+**After the reviewer's Linux check** (aligned with Will on 2026-10-12)
 
 - **The `:/` rule is now a check, not an instruction.** In the hook: after `--` every git path must start with `:/`. Before `--`, an argument that names an existing file or folder in the session's folder (the `cwd` in the hook input) is refused, with a message that shows the `:/` form. The `cwd` is used only to refuse, never to allow. The reviewer reproduced the reason: from `engine/`, `git diff HEAD package.json` quietly means `engine/package.json`, while a missing path before `--` already fails loudly (exit 128). Options and revisions (`main...HEAD`, `HEAD~1`, `origin/main`) pass. Sweep entries C65 to C70.
 - **CI can't go green by skipping.** `ZTAI_REQUIRE_SHELLS=1` on the hook test step in `ci.yml` makes the two missing-root tests fail where no shell is found. A test covers both ways (skip without it, fail with it); sweep entry C71. No test fails if the variable is removed from the workflow.
@@ -188,7 +188,7 @@ Kept current as the build goes.
 - **Important, fixed: a missing `cwd` let a name through.** With `cwd` missing or not text, the hook looked nothing up and refused nothing before `--`, so `git diff HEAD package.json` passed. That broke "Default deny: input that can't be read or checked is refused". Now, with no usable `cwd`, every argument before `--` that is not an option and does not start with `:/` is refused, a revision such as `main...HEAD` too. `git status`, `git diff --stat` and `git diff -- :/x` still pass, since they need no lookup. The test that expected a pass now expects a block. Sweep entries C72 and C73; the round is C1 to C73, 83 entries.
 - **The reviewer's other questions were answered "fine as built":** a deleted file's name before `--` fails loudly in git (exit 128, tested by the reviewer on Linux); a branch that shares a name with a folder is refused; the lookup follows the file system's case rule.
 
-**The live checks** (2026-10-13, Claude Code 2.1.296 on Windows, the session switched from auto to the default permission mode by Will first)
+**The live checks** (2026-10-12, Claude Code 2.1.296 on Windows, the session switched from auto to the default permission mode by Will first)
 
 - **Live check 3, a renamed hook file blocks: passed, for both hooks.**
   - `verifier-commands.mjs` renamed: the verifier's `git status` was refused on Bash and on PowerShell with `PreToolUse:Bash hook error: [node ${CLAUDE_PROJECT_DIR}/.claude/hooks/verifier-commands.mjs]: failed; blocking because onFailure is "block"`, then node's "Cannot find module". So `onFailure` is honoured in a subagent's frontmatter, which the docs did not say.
@@ -203,7 +203,7 @@ Kept current as the build goes.
   - Both test files (`engine/live-check-4.txt`, `engine/yarn.lock`) were deleted; `git status` clean.
   - The settings docs (https://code.claude.com/docs/en/settings) have no plain statement of where `.claude/settings.json` is looked up for a session opened in a subfolder, so this rests on what was seen.
 
-**After the reviewer's read of `171b607`** (aligned with Will on 2026-10-13)
+**After the reviewer's read of `171b607`** (aligned with Will on 2026-10-12)
 
 - **The check 4 reading is confirmed by the docs.** Permissions page (https://code.claude.com/docs/en/permissions): "Hooks and other `.claude/settings.json` keys load from the current working directory's `.claude/` folder with no parent-directory fallback, alongside your user `~/.claude/settings.json` and managed settings." So the deny rules and the ask rules are absent in a subfolder session too, not only the hook. The note above that said the docs had no plain statement was wrong: I had looked on the settings page only.
 - **The gap is recorded here and fixed in its own PR,** which must merge before Will creates `.env` (before M1-5). Its two parts are in the M1 plan's drift section: checks at commit and in CI for changes, and user-level deny rules plus a session guard for reads.
@@ -215,3 +215,9 @@ Kept current as the build goes.
 - **A `:/` path before `--` with no `cwd` passes:** agreed by the reviewer.
 
 **The full sweep on the final code** (at `171b607`; every commit after it changes docs only): 382 mutations, 382 caught by a fixed test, 0 by property tests only, 0 survived, 0 did not complete, 0 stale, 0 slow. Baseline 2.7 s (engine), 3.6 s (hooks), 15.6 s (claude-hooks). It took 34 minutes 16 seconds, with other test runs going on the same machine for part of it. `CLAUDE.md` now says 30 to 35 minutes. The earlier full sweep (373 entries, at `4eb90d9`) is superseded.
+
+**Fix day 1 (#24, 2026-10-26):** three dates in this section are corrected from 2026-10-13 to 2026-10-12, as git dates the commit that added each line (author and commit dates agree). Registry #24 P-27.
+
+- "After the reviewer's Linux check (aligned with Will on ...)": `ad7ccf0`, 2026-10-12 13:08 -0600.
+- "The live checks (...)": `171b607`, 2026-10-12 17:50 -0600.
+- "After the reviewer's read of `171b607` (aligned with Will on ...)": `e348959`, 2026-10-12 18:25 -0600.

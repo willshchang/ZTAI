@@ -9,7 +9,7 @@ Accepted by Will on 2026-10-13, after the reviewer's read, with the default for 
 
 ## Context
 
-A session opened in a subfolder loads none of the repo's `.claude/settings.json`: no path hook, no deny rules, no ask rules. Seen on 2026-10-13, when a Write of `engine/yarn.lock` went through. Row B12 is a Gap today.
+A session opened in a subfolder loads none of the repo's `.claude/settings.json`: no path hook, no deny rules, no ask rules. Seen on 2026-10-12, when a Write of `engine/yarn.lock` went through. Row B12 is a Gap today.
 
 Two kinds of harm, two places to stop them:
 
@@ -492,3 +492,7 @@ Kept current as the build goes.
 - **Decision 6, done:** Will replaced his user allow list, 33 rules to 4: `Read(//c/Users/iwill/Dev/**)`, `Bash(gitleaks git *)`, `Bash(gitleaks dir *)`, `Bash(git fetch *)`. (The planning safe view counted 34; the count above is Will's, from his own file.)
 - **Rows B3 and B12 and `docs/user-level-guard.md`** now say what was installed and what the checks showed, in place of "not yet installed".
 - **The verifier's three small points, fixed:** the header comment of `ci.yml` named the old guard list; the `ZTAI_REQUIRE_SHELLS` comment named only the verifier's tests; and the how-to's Stage A did not mention the allow list. It also noted that `engine/sweep/sweep.ts` changed (a comment only) and the plan did not name it; it is named here. The two `ci.yml` changes are comments; sweep entries D65 to D74 were run again on them (at `59b5902`, after Will deleted `live-check-b12/`): 10 caught by a fixed test, 0 survived, 0 stale, 0 slow. Baseline 4.4 s (hooks). With the full sweep at `4843068` (462 of 462), that covers the final code. Then the docs with the results (rows B3 and B12 say "not yet installed" until then), and the PR marked ready.
+
+**Fix day 1 (#24, 2026-10-26)**
+
+- **The date of the lock-file write in Context is corrected from 2026-10-13 to 2026-10-12,** as git dates its record (`171b607`, 2026-10-12 17:50 -0600). Registry #19 P-2. The file name keeps its date: this plan was written on the 13th.
