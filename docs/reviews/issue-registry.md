@@ -5,14 +5,14 @@
 **Topic:** the eZTrust Engine (ZTAI) and the Workshop around it  
 **Owner:** the reviewer chat (Claude) drafts each update; Claude Code copies it in by hash; Will decides and merges  
 **Source or copy:** source in this repo  
-**Last Updated:** October 26, 2026 (round 1 of #23)  
+**Last Updated:** October 26, 2026 (round 1 of #24)  
 **Related:** `docs/reviews/README.md` (the rules), `docs/reviews/PR-<number>.md` (the record each issue comes from), `docs/THREAT_MODEL.md`
 
 ---
 
 ## Fix day
 
-PR #19 (the ADR docs PR) is 1, PR #22 (the threat model layout and two modules) is 2 and PR #23 (the proposal's diagrams) is 3. The 4th PR, counting #19 as 1 (dependency updates don't count), is the next fix day. It works through the open issues below, oldest first.
+Fix day 1 was PR #24 (Oct 26): it closed every open row whose When was the fix day. The count restarts: the next PR is 1, and the 4th PR after #24 (dependency updates don't count) is the next fix day. It works through the open issues below whose When is the fix day, oldest first.
 
 ## Open
 
@@ -27,14 +27,12 @@ PR #19 (the ADR docs PR) is 1, PR #22 (the threat model layout and two modules) 
 | #18 F-3 | Hardening | Low | Workshop | Policy skills | Workshop | `Skill(...)` permission rules not yet looked at as a run-time control for project skills | Parked by Will; checked against the docs before anything is built | Guard hardening PR | Open |
 | #18 F-6 | Gap | Low | Workshop | Policy skills | Workshop | Whether the project skills load on their own is not shown (L-2 not blind, L-2b inconclusive) | Parked by Will: prove it with a real case, not a staged prompt | The M1-5 build: the reviewer looks for a Skill row in Code's transcript | Open |
 | #18 F-7 | Gap | Low | Workshop | Handoff and relay | Workshop | On 2026-10-13 a Write of the handoff went through while Claude Code was in plan mode; the permission modes docs say plan mode blocks edits until a plan is approved | Parked by Will. Seen again on 2026-10-21, when Code wrote #19's plan handoff in plan mode | Guard hardening PR | Open |
-| #19 P-2 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Threat row B12, `CLAUDE.md` and the #14 plan date the lock-file write 2026-10-13; git dates its record 2026-10-12 (`171b607`) | Parked (Will, decision 2A): a date, not a security claim | Fix day | Open |
-| #19 P-8 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Proposal B1 has three non-ASCII middle dots (lines 316 to 318), on `main` before #19 | Parked: outside #19's brief | Fix day | Open |
 | #22 M-1 | Gap | Low | Engine | API and sign-in | Product | The API (proposal B4) has no call to read the decision record, so "who approved this?" is answered only from inside the engine | Parked: found while drawing the module map (Oct 22); the API isn't planned yet | When the API is planned (M1b) | Open |
-| #22 P-17 | Hardening | Low | Engine | Repo layout and ADRs | Workshop | The import scan reads `.ts` files only: a `.js`, `.mjs` or `.mts` file in `engine/src` is not reported as missing from the list, and its imports are not read. None exists today | Parked: report any file in `engine/src` that isn't `.ts` as not allowed, with a sample case and a sweep entry | Fix day | Open |
 | #22 P-21 | Gap | Nit | Workshop | Verifier agent | Workshop | The verifier can't hash a committed file (its hook refuses a pipe and `git show`), so the third hash check of a copied file is the writer's alone | Parked: the reviewer's Linux rerun is the second check | Guard hardening PR | Open |
 | #23 P-22 | Gap | Low | Engine | Lifecycle; Executor (Graph) | Product | If the opposite action of a Revoke fails, B2 has no move for it (`executed --> reverted` assumes it worked) | Open: Will settles it in M1-5's `intent.md`, before the transitions table is built | M1-5 intent | Open |
 | #23 R1-1 | Gap | Low | Engine | Lifecycle | Product | B2 labels `executed --> reverted` "auto-approvals", but a revoked request comes back through `pending` and can be approved by a person and executed again; the transitions table alone can't tell an auto-approval from a re-approved one | Open: M1-5's `intent.md` decides where the auto-approvals-only rule is held (the trigger, a column check, or code) and whether a re-approved request can be revoked | M1-5 intent | Open |
-| #23 R1-2 | Docs | Nit | Docs | Repo layout and ADRs | Docs | The A5 lede writes docs/plans/ without backticks; the reviewer's wording, kept word for word | Parked: a format slip, not a claim | Fix day | Open |
+| #24 P-29 | Hardening | Low | Workshop | Cleaner and QA checks | Workshop | `source-ascii`, `purity` and `type-imports` read `.ts` files only; in `engine/test` and `engine/sweep` a `.mjs` or `.mts` file is not checked for hidden characters (the import scan now covers `engine/src`) | Parked: widen `source-ascii` to every file in its folders, with a sample case and a sweep entry | Fix day | Open |
+| #24 P-30 | Gap | Low | Engine | Repo layout and ADRs | Workshop | The import scan skips a symbolic link inside a folder of `engine/src` (`Dirent.isFile()` is false for a link); not tried | Parked: report anything inside a folder that is neither a folder nor a `.ts` file | Guard hardening PR or fix day | Open |
 
 ## Closed
 
@@ -93,7 +91,16 @@ PR #19 (the ADR docs PR) is 1, PR #22 (the threat model layout and two modules) 
 | #22 P-20 | Docs | Nit | Engine | Policy | Docs | Sample text in `purity.test.ts` still named `../policy/names.ts`, so the old path stayed in the tree | Fixed: the sample names `../policy/combine.ts` | #22 round 1 fix commit |
 | #23 P-23 | Docs | Low | Docs | Repo layout and ADRs | Docs | The brief's A5 lede didn't name the paths the text has but the diagram leaves out: a decline, block or timeout also goes back to the source (A7), and a Revoke's opposite action runs through the executor (B2) | Fixed in the PR: the lede names them (Will) | `9fe7437` |
 | #23 P-24 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Step 6 says every step lands on the record, but only some record writes are drawn, and the lede didn't say so | Fixed in the PR: the lede says only some are drawn (Will) | `9fe7437` |
-| #23 R1-3 | Docs | Nit | Docs | Repo layout and ADRs | Docs | On GitHub, B2's `approved --> executing` line ran from the bottom of the diagram back up, because the layout follows the order the moves are written in | Fixed: the same moves, written in the order a request goes through them; only `reverted --> pending` runs back up | #23 round 1 commit |
+| #23 R1-3 | Docs | Nit | Docs | Repo layout and ADRs | Docs | On GitHub, B2's `approved --> executing` line ran from the bottom of the diagram back up, because the layout follows the order the moves are written in | Fixed: the same moves, written in the order a request goes through them; only `reverted --> pending` runs back up | `adc81a0` |
+| #19 P-2 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Threat row B12, `CLAUDE.md` and the #14 plan date the lock-file write 2026-10-13; git dates its record 2026-10-12 (`171b607`) | Fixed on fix day 1: `CLAUDE.md`, threat row B12 and the #14 plan say 2026-10-12, with a drift note in the plan | `3835361` |
+| #19 P-8 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Proposal B1 has three non-ASCII middle dots (lines 316 to 318), on `main` before #19 | Fixed on fix day 1: all five middle dots (#24 P-28), so the proposal is plain ASCII | `3835361` |
+| #22 P-17 | Hardening | Low | Engine | Repo layout and ADRs | Workshop | The import scan reads `.ts` files only: a `.js`, `.mjs` or `.mts` file in `engine/src` is not reported as missing from the list, and its imports are not read. None exists today | Fixed on fix day 1: any file in `engine/src` that isn't `.ts`, at any depth, is reported and not read (a `.d.ts` counts as `.ts`); sample cases and sweep entries F19, F20 | `68ce42c` |
+| #23 R1-2 | Docs | Nit | Docs | Repo layout and ADRs | Docs | The A5 lede writes docs/plans/ without backticks; the reviewer's wording, kept word for word | Fixed on fix day 1 | `3835361` |
+| #23 P-25 | Docs | Nit | Workshop | Intent and plans | Workshop | The #23 plan didn't record round 1's B2 reorder or the files copied by hash | Fixed on fix day 1: a drift section in the #23 plan | `3835361` |
+| #23 P-26 | Docs | Nit | Docs | Review and registry | Docs | The R1-3 row said "#23 round 1 commit" under Settled by, not a hash | Fixed: the row names `adc81a0` | Record PR-24 |
+| #24 P-27 | Docs | Nit | Docs | Repo layout and ADRs; Intent and plans | Docs | Five more lines dated the #13 work 2026-10-13; git dates them 2026-10-12: threat rows B4 and B10 and the #13 plan's lines 178, 191 and 206 (`ad7ccf0`, `171b607`, `e348959`) | Fixed in the PR (Will: decision 1B, decision 2A), each named with its commit in a drift note | `3835361`; B10 in the #24 round 1 commit |
+| #24 P-28 | Docs | Nit | Docs | Review and registry | Docs | #19 P-8 said three middle dots on lines 316 to 318; there were five on lines 329 to 331, one at a line end | Fixed in the PR: all five went | `3835361` |
+| #24 P-31 | Docs | Nit | Docs | Repo layout and ADRs | Docs | Threat row B10 dated #13's live check 3 2026-10-13; git dates it 2026-10-12 (`171b607`). Missed while planning | Fixed in the PR (Will, decision 2A), folded into P-27 | #24 round 1 commit |
 
 PRs #10, #11, #15, #16, #20 and #21 (dependency updates) and #1 to #8 (before review records) have no issues here. `P-n` IDs are Items Code raised in its plan or handoff; `M-n` IDs are issues found while drawing the module map.
 
@@ -105,3 +112,4 @@ PRs #10, #11, #15, #16, #20 and #21 (dependency updates) and #1 to #8 (before re
 - **October 21, 2026 (later):** #19: its Items P-1 to P-8 and R1-1; F-4, F-5 and F-8 settled by PR #19; F-7 seen again; the fix-day count starts with #19.
 - **October 26, 2026:** #22: the Module column (allowed values in `docs/reviews/README.md` section 4) on every row; #19 P-2 and P-8 placed under Repo layout and ADRs, which also holds the threat model and the proposal; the queued rows logged (M-1 parked; M-2, M-3, P-9 and P-10 closed); Code's Items P-11 to P-21.
 - **October 26, 2026 (later):** #23: Code's Items P-22 (open), P-23 and P-24 (fixed); the reviewer's R1-1 (open), R1-2 (parked) and R1-3 (fixed in round 1); #20 and #21 (Dependabot) have no issues; #23 is 3 in the fix-day count.
+- **October 26, 2026 (fix day 1):** #24 closed #19 P-2 and P-8, #22 P-17, #23 R1-2, P-25 and P-26 (the R1-3 row names `adc81a0`); Code's Items P-27, P-28 and P-31 fixed, P-29 and P-30 parked; the fix-day count restarted.
