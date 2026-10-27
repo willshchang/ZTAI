@@ -3886,6 +3886,21 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "          found.push(`${where} import leaves engine/src`);\n",
     replace: "",
   },
+  // A file that isn't .ts is reported (fix day 1, registry #22 P-17).
+  {
+    id: "F19",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: a file at the top of engine/src that isn't .ts is skipped, not reported",
+    find: "      found.push(`${entry.name} is not a .ts file`);\n",
+    replace: "",
+  },
+  {
+    id: "F20",
+    file: "engine/test/unit/module-imports.test.ts",
+    what: "module scan: a file inside a folder that isn't .ts is skipped, not reported",
+    find: "        found.push(`${relative(src, file).replaceAll('\\\\', '/')} is not a .ts file`);\n",
+    replace: "",
+  },
   // The name rules in their own module (registry M-3).
   {
     id: "F16",

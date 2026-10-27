@@ -4,7 +4,9 @@
 // the rest of the engine. Default deny: an entry that is not on the list
 // fails, and so does an import of an entry its line does not name. A
 // type-only import counts too. Every allowance must be used, so the list
-// can't hold more than the code needs.
+// can't hold more than the code needs. A file that isn't .ts, at any depth,
+// is reported and not read, so the scan fails until someone decides (a .d.ts
+// counts as .ts).
 //
 // A tripwire, not proof: it reads the quoted path of an import or export
 // statement and of an import('...') with fixed text. A path built at run
@@ -50,7 +52,10 @@ function scan(src: string, allowed: Readonly<Record<string, readonly string[]>>)
   const files: (readonly [string, string])[] = [];
   for (const entry of readdirSync(src, { withFileTypes: true })) {
     const isDirectory = entry.isDirectory();
-    if (!isDirectory && !entry.name.endsWith('.ts')) continue;
+    if (!isDirectory && !entry.name.endsWith('.ts')) {
+      found.push(`${entry.name} is not a .ts file`);
+      continue;
+    }
     if (!Object.hasOwn(allowed, entry.name)) {
       found.push(`${entry.name} is not on the list`);
       continue;
@@ -60,9 +65,13 @@ function scan(src: string, allowed: Readonly<Record<string, readonly string[]>>)
       continue;
     }
     for (const inner of readdirSync(join(src, entry.name), { recursive: true, withFileTypes: true })) {
-      if (inner.isFile() && inner.name.endsWith('.ts')) {
-        files.push([entry.name, join(inner.parentPath, inner.name)]);
+      if (!inner.isFile()) continue;
+      const file = join(inner.parentPath, inner.name);
+      if (!inner.name.endsWith('.ts')) {
+        found.push(`${relative(src, file).replaceAll('\\', '/')} is not a .ts file`);
+        continue;
       }
+      files.push([entry.name, file]);
     }
   }
   for (const [entry, file] of files) {
@@ -155,18 +164,23 @@ test('the scan catches each kind of import it does not allow, and leaves the all
     write('extra.ts', ['export const a = 1;']);
     write('index.ts', ["export { a } from './extra.ts';"]);
     writeFileSync(join(root, 'notes.md'), "import { x } from './policy/p.ts';\n");
+    write('extra.mjs', ["import { x } from './policy/p.ts';"]);
+    write('canonical/x.js', ["import { x } from '../policy/p.ts';"]);
     const samples = { ...ALLOWED, directory: [], policy: ['canonical', 'directory'] };
     assert.deepEqual(scan(root, samples).found, [
       'canonical/a.ts:1 imports policy',
       'canonical/a.ts:2 imports request',
+      'canonical/x.js is not a .ts file',
       'directory/d.ts:1 imports policy',
       'directory/d.ts:2 imports policy',
       'directory/d.ts:3 imports request',
+      'extra.mjs is not a .ts file',
       'extra.ts is not on the list',
       'fingerprint/f.ts:2 imports request',
       'fingerprint/f.ts:5 import leaves engine/src',
       'index.ts:1 imports extra.ts',
       'intake is not on the list',
+      'notes.md is not a .ts file',
       'policy/deep/q.ts:3 imports fingerprint',
       'request/r.ts:2 imports policy',
     ]);
