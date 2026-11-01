@@ -22,7 +22,9 @@ import {
   escapeProperty,
   isGuardFile,
   isLockFile,
+  isMigration,
   lockProblems,
+  migrationProblems,
   parseNameStatus,
   report,
   run,
@@ -160,7 +162,77 @@ test('lock rule: with two lock files, only the one with no match is reported', (
   );
 });
 
+// The merged-migrations rule (threat model row B15)
+
+function migrationFiles(pairs) {
+  return filesOf(migrationProblems(changesOf(pairs)));
+}
+
+test('migrations: a merged migration modified, deleted or changed in type is a problem', () => {
+  assert.deepEqual(migrationFiles([['M', 'engine/migrations/0001_a.sql']]), ['engine/migrations/0001_a.sql']);
+  assert.deepEqual(migrationFiles([['D', 'engine/migrations/0001_a.sql']]), ['engine/migrations/0001_a.sql']);
+  assert.deepEqual(migrationFiles([['T', 'engine/migrations/0001_a.sql']]), ['engine/migrations/0001_a.sql']);
+  // Every file in the folder counts, and at any depth inside it.
+  assert.deepEqual(migrationFiles([['D', 'engine/migrations/.gitkeep']]), ['engine/migrations/.gitkeep']);
+  assert.deepEqual(migrationFiles([['M', 'engine/migrations/sub/0001_a.sql']]), ['engine/migrations/sub/0001_a.sql']);
+});
+
+test('migrations: a file only added is not a problem', () => {
+  assert.deepEqual(migrationFiles([['A', 'engine/migrations/0002_b.sql']]), []);
+  assert.deepEqual(migrationFiles([]), []);
+});
+
+test('migrations: only the folder at the root counts, in any case', () => {
+  for (const file of ['engine/migrations/0001_a.sql', 'Engine/Migrations/0001_a.sql', 'ENGINE/MIGRATIONS/0001_A.SQL']) {
+    assert.equal(isMigration(file), true, file);
+  }
+  for (const file of ['engine/migrations', 'engine/migrations-old/0001_a.sql', 'docs/engine/migrations/0001_a.sql', 'migrations/0001_a.sql', 'engine/src/migrations/0001_a.sql', 'engine/migrations.md']) {
+    assert.equal(isMigration(file), false, file);
+    assert.deepEqual(migrationFiles([['M', file]]), [], file);
+  }
+});
+
+test('report: a merged migration changed fails the job and names the file', () => {
+  const { lines, summary, failed } = report(changesOf([['M', 'engine/migrations/0001_a.sql']]));
+  assert.equal(failed, true);
+  assert.equal(
+    lines[0],
+    '::error file=engine/migrations/0001_a.sql,title=Merged migration changed::engine/migrations/0001_a.sql was changed, and it is on main. A merged migration never changes: a mistake is fixed by a new migration (ADR 0004, threat model row B15). A rename shows as a delete and an add.',
+  );
+  assert.equal(lines[lines.length - 1], 'Changed files check: 1 changed file, 0 lock files with no package.json change, 1 merged migration changed, 1 guard file.');
+  assert.match(summary, /\| <code>engine\/migrations\/0001&#95;a\.sql<\/code> \| \*\*changed, and it is on main\. The job fails\.\*\* \|/);
+});
+
+test('report: a migration only added passes, and is listed to be read', () => {
+  const { lines, summary, failed } = report(changesOf([['A', 'engine/migrations/0002_b.sql']]));
+  assert.equal(failed, false);
+  assert.equal(lines.some((line) => line.startsWith('::error')), false, lines.join('\n'));
+  assert.match(lines[0], /^::warning title=Guard files changed::1 guard file changed in this pull request: engine\/migrations\/0002_b\.sql\./);
+  assert.match(summary, /\| <code>engine\/migrations\/0002&#95;b\.sql<\/code> \| added\. Read it before merging/);
+});
+
+test('report: with no migration in the change, the summary says so', () => {
+  const { summary } = report(changesOf([['M', 'docs/x.md']]));
+  assert.match(summary, /### Migrations\n\nNo migration changed\./);
+});
+
+test('report: a crafted migration name cannot start a workflow command', () => {
+  const crafted = 'engine/migrations/a,b:c%0A::error::owned.sql';
+  const { lines } = report(changesOf([['D', crafted]]));
+  for (const line of lines) assert.equal(/[\r\n]/.test(line), false, line);
+  assert.ok(lines[0].startsWith('::error file=engine/migrations/a%2Cb%3Ac%250A%3A%3Aerror%3A%3Aowned.sql,title=Merged migration changed::'), lines[0]);
+});
+
 // The guard file list
+
+test('guard files: the migrations and compose.yaml are listed', () => {
+  for (const file of ['engine/migrations/0001_a.sql', 'engine/migrations/.gitkeep', 'compose.yaml', 'engine/compose.yaml', 'Compose.YAML']) {
+    assert.equal(isGuardFile(file), true, file);
+  }
+  for (const file of ['engine/migrations-old/0001_a.sql', 'compose.yaml.bak', 'my-compose.yaml', 'compose.yml']) {
+    assert.equal(isGuardFile(file), false, file);
+  }
+});
 
 test('guard files: each guard path is listed', () => {
   for (const file of [
@@ -481,6 +553,66 @@ test('the script runs the check under any file name: a copy that did nothing wou
   const { result, lines } = runCopy(REPO, { BASE_SHA: BASE, HEAD_SHA: HEAD_ONE }, 'another-name.mjs');
   assert.equal(result.status, 1, result.stderr);
   assert.ok(lines[0].startsWith('::error file=package-lock.json,'), lines[0]);
+});
+
+// The merged-migrations rule on real repos, run the way CI runs it. Each
+// branch below starts from a base that has one merged migration.
+//   edit, gone, moved: what the rule refuses
+//   added: a new file only
+//   redo: a new file, changed in a second commit on the same branch
+
+const MIG_REPO = newRepo();
+write(MIG_REPO, 'engine/migrations/.gitkeep', '\n');
+write(MIG_REPO, 'engine/migrations/0001_merged.sql', 'SELECT 1;\n');
+const MIG_BASE = commitAll(MIG_REPO, 'base');
+
+function migrationBranch(name, change) {
+  git(MIG_REPO, 'switch', '--quiet', '--create', name, MIG_BASE);
+  change();
+  return commitAll(MIG_REPO, name);
+}
+
+const MIG_EDIT = migrationBranch('edit', () => write(MIG_REPO, 'engine/migrations/0001_merged.sql', 'SELECT 2;\n'));
+const MIG_GONE = migrationBranch('gone', () => rmSync(path.join(MIG_REPO, 'engine/migrations/0001_merged.sql')));
+const MIG_MOVED = migrationBranch('moved', () => git(MIG_REPO, 'mv', 'engine/migrations/0001_merged.sql', 'engine/migrations/0002_new_name.sql'));
+const MIG_ADDED = migrationBranch('added', () => write(MIG_REPO, 'engine/migrations/0002_new.sql', 'SELECT 3;\n'));
+migrationBranch('redo', () => write(MIG_REPO, 'engine/migrations/0002_new.sql', 'SELECT 3;\n'));
+write(MIG_REPO, 'engine/migrations/0002_new.sql', 'SELECT 4;\n');
+const MIG_REDO = commitAll(MIG_REPO, 'redo, second commit');
+
+function errorFiles(lines) {
+  return lines.filter((line) => line.startsWith('::error')).map((line) => /^::error file=([^,]+),title=Merged migration changed::/.exec(line)?.[1]);
+}
+
+test('the script, run as CI runs it: a merged migration modified fails the job and names the file', () => {
+  const { result, lines, summary } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_EDIT });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(errorFiles(lines), ['engine/migrations/0001_merged.sql']);
+  assert.match(summary, /The job fails\./);
+});
+
+test('the script, run as CI runs it: a merged migration deleted fails the job and names the file', () => {
+  const { result, lines } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_GONE });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(errorFiles(lines), ['engine/migrations/0001_merged.sql']);
+});
+
+test('the script, run as CI runs it: a merged migration renamed fails the job and names the old file', () => {
+  const { result, lines } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_MOVED });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(errorFiles(lines), ['engine/migrations/0001_merged.sql']);
+});
+
+test('the script, run as CI runs it: a pull request that only adds a migration passes', () => {
+  const { result, lines } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_ADDED });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(errorFiles(lines), []);
+});
+
+test('the script, run as CI runs it: a new migration changed again on its own branch passes', () => {
+  const { result, lines } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_REDO });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(errorFiles(lines), []);
 });
 
 // The two lists of lock file names
