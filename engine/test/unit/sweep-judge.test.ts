@@ -295,7 +295,6 @@ test('an entry may only touch the engine or a named extra file', () => {
   assert.ok(EXTRA_FILES.includes('eslint.config.mjs'));
   assert.ok(EXTRA_FILES.includes('.githooks/pre-commit'));
   for (const file of [
-    'package.json',
     'package-lock.json',
     '.github/dependabot.yml',
     '.github/scripts/other.mjs',

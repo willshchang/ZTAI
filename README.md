@@ -23,7 +23,7 @@ Every change goes through a branch and a pull request. A plan is accepted before
 
 ## Local database
 
-**`.env` holds throwaway local values only.** A real secret never sits on a developer's machine; production uses Key Vault or a managed identity.
+**`.env` holds throwaway local values only. A real secret never sits on a developer's machine; production uses Key Vault or a managed identity.**
 
 Docker Desktop must be running. Create `.env` at the repo root with these four lines, and three values of your own, letters and digits only. Value A is used twice. Never commit it, and never paste it into a chat. There's no `.env.example`, because `.gitignore` ignores `.env.*`.
 

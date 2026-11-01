@@ -24,6 +24,9 @@ function suffix(): string {
   return randomBytes(6).toString('hex');
 }
 
+// For a test that checks a script's output doesn't hold it. Never printed.
+export const ADMIN_PASSWORD = ADMIN.password;
+
 // The admin URL, pointed at another database.
 export function adminUrl(database: string): string {
   const url = new URL(ADMIN.url);

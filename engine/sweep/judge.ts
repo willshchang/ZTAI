@@ -7,6 +7,7 @@
 export const EXTRA_FILES: readonly string[] = [
   'eslint.config.mjs',
   'compose.yaml',
+  'package.json',
   '.githooks/pre-commit',
   '.githooks/pre-push',
   '.githooks/git-hooks.test.mjs',

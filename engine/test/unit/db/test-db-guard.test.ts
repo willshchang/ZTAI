@@ -13,14 +13,21 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const ENGINE = join(import.meta.dirname, '..', '..', '..');
-const SCRIPTS = (JSON.parse(readFileSync(join(ENGINE, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
+const ROOT = join(ENGINE, '..');
 
+function scriptsIn(folder: string): Record<string, string> {
+  return (JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
+}
+
+const SCRIPTS = scriptsIn(ENGINE);
+
+// From the repo root, the command CI, the README and CLAUDE.md all give.
 function runTestDb(): { status: number | null; output: string } {
   const env: Record<string, string | undefined> = { ...process.env, ADMIN_DATABASE_URL: '', NO_COLOR: '1' };
   // A run inside a test run would otherwise take the outer run's reporter.
   delete env.NODE_TEST_CONTEXT;
   delete env.FORCE_COLOR;
-  const result = spawnSync('npm run test:db', { cwd: ENGINE, encoding: 'utf8', env, shell: true, timeout: 60_000 });
+  const result = spawnSync('npm run test:db', { cwd: ROOT, encoding: 'utf8', env, shell: true, timeout: 60_000 });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
@@ -33,6 +40,13 @@ test('with the URL missing, npm run test:db fails, says why, and skips nothing',
   assert.equal(skipped?.[1], '0', 'the summary should say nothing was skipped');
   const failed = /^. fail (\d+)$/m.exec(output);
   assert.ok(Number(failed?.[1]) > 0, 'the summary should count a failure');
+});
+
+test('the root scripts run the engine\'s, and nothing else', () => {
+  const root = scriptsIn(ROOT);
+  for (const name of ['test:db', 'db:roles', 'db:migrate']) {
+    assert.equal(root[name], `npm run ${name} --workspace engine`, name);
+  }
 });
 
 test('npm test stays database-free: its files don\'t reach test/db', () => {

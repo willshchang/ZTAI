@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { ADMIN_USER, DbEnvError, ROLE_NAME, describeError, hideSecrets, readDbUrl } from '../../../db/env.ts';
 import { migrateConfig } from '../../../db/migrate.ts';
-import { rolesConfig } from '../../../db/roles.ts';
+import { rolesConfig, rolesSecrets } from '../../../db/roles.ts';
 
 const ENGINE = join(import.meta.dirname, '..', '..', '..');
 const ROLES_SCRIPT = join(ENGINE, 'db', 'roles.ts');
@@ -69,6 +69,16 @@ test('a host that is not this machine is refused', () => {
       refusal({ A: `postgres://ztai_a:${MARKER}@${host}:5432/z` }, 'A', ROLE_NAME),
       'A must point at this machine (127.0.0.1 or localhost).',
       host,
+    );
+  }
+});
+
+test('a query or fragment is refused: the driver reads settings from the query, and ?host= would replace the host', () => {
+  for (const tail of ['?host=db.example.test', '?port=1', '?user=postgres', `?password=${MARKER}`, '?sslmode=disable', '#x']) {
+    assert.equal(
+      refusal({ A: `postgres://ztai_a:${MARKER}@127.0.0.1:5432/z${tail}` }, 'A', ROLE_NAME),
+      'A must have no query or fragment after the database name.',
+      tail,
     );
   }
 });
@@ -154,6 +164,16 @@ test('db:roles refuses settings that don\'t fit together', () => {
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: admin, DATABASE_URL: owner, APP_DATABASE_URL: good('ztai_app', 'other') }), /must name the same database/);
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: good('postgres', 'other'), DATABASE_URL: owner, APP_DATABASE_URL: app }), /must name the same database/);
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: owner, DATABASE_URL: owner, APP_DATABASE_URL: app }), /ADMIN_DATABASE_URL has a user name outside the rule/);
+});
+
+test('db:roles keeps all three passwords out of a failure', () => {
+  const url = (role: string, password: string) => `postgres://${role}:${password}@127.0.0.1:5432/ztai`;
+  const config = rolesConfig({
+    ADMIN_DATABASE_URL: url('postgres', 'pw_admin'),
+    DATABASE_URL: url('ztai_owner', 'pw_owner'),
+    APP_DATABASE_URL: url('ztai_app', 'pw_app'),
+  });
+  assert.deepEqual(rolesSecrets(config), ['pw_admin', 'pw_owner', 'pw_app']);
 });
 
 // Taking secrets out of text.

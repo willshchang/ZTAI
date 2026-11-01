@@ -153,7 +153,8 @@ test('the script with the wrong password fails, names the problem and prints no 
   const output = `${result.stdout}${result.stderr}`;
   assert.equal(output.includes('wrong_password_throwaway'), false, 'the output holds the password');
   assert.equal(/postgres(?:ql)?:\/\//.test(output), false, 'the output holds a connection string');
-  assert.match(result.stderr, /db:migrate failed: 28P01: password authentication failed/);
+  // Compared, not matched and shown: a failure here must not print the output.
+  assert.equal(result.stderr.includes('db:migrate failed: 28P01: password authentication failed'), true, 'stderr should name the failure');
 });
 
 test('the script with no DATABASE_URL is refused, by name', () => {

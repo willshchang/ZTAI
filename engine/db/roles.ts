@@ -1,7 +1,8 @@
 // Creates the two database roles. `npm run db:roles` from the repo root.
 //
 // ztai_owner runs migrations and owns the database. ztai_app is what the engine
-// connects as, and it starts with nothing but the right to connect: each
+// connects as. It starts with the right to connect and what every role holds by
+// default on the public schema (USAGE), and it can't create a table: each
 // migration grants what the app needs (ADR 0005). Neither is a superuser. The
 // image's own superuser connects here to set them up, and the engine never uses
 // it.
@@ -72,6 +73,10 @@ export async function applyRoles(config: RolesConfig): Promise<void> {
 }
 
 // Every value that must not be printed, once the config could be read.
+export function rolesSecrets(config: RolesConfig): readonly string[] {
+  return [config.admin.password, config.owner.password, config.app.password];
+}
+
 async function main(): Promise<void> {
   let config: RolesConfig;
   try {
@@ -85,8 +90,7 @@ async function main(): Promise<void> {
     await applyRoles(config);
     console.log(`Roles ready: ${config.owner.user}, ${config.app.user}.`);
   } catch (error) {
-    const secrets = [config.admin.password, config.owner.password, config.app.password];
-    console.error(`db:roles failed: ${describeError(error, secrets)}`);
+    console.error(`db:roles failed: ${describeError(error, rolesSecrets(config))}`);
     process.exitCode = 1;
   }
 }

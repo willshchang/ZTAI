@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { adminUrl, newDatabase, runRoles, runScript, withClient } from './harness.ts';
+import { ADMIN_PASSWORD, adminUrl, newDatabase, runRoles, runScript, withClient } from './harness.ts';
 import type { TestDatabase } from './harness.ts';
 
 const ROLES_SCRIPT = join(import.meta.dirname, '..', '..', 'db', 'roles.ts');
@@ -15,6 +15,8 @@ const ROLES_SCRIPT = join(import.meta.dirname, '..', '..', 'db', 'roles.ts');
 // since a failure here could mean it holds a password.
 function assertNoSecret(output: string, database: TestDatabase): void {
   for (const [label, secret] of [
+    ['the superuser password', ADMIN_PASSWORD],
+    ['the superuser password as in a URL', encodeURIComponent(ADMIN_PASSWORD)],
     ['the owner password', database.ownerPassword],
     ['the app password', database.appPassword],
     ['the owner password as in a URL', encodeURIComponent(database.ownerPassword)],
@@ -120,8 +122,9 @@ test('a failure names no secret: the wrong superuser password', () => {
   const result = runScript(ROLES_SCRIPT, { ...database.env, ADMIN_DATABASE_URL: url.href });
   assert.equal(result.status, 1, 'status');
   assertNoSecret(`${result.stdout}${result.stderr}`, database);
-  assert.equal(`${result.stdout}${result.stderr}`.includes('wrong_password_throwaway'), false, 'the output holds the superuser password');
-  assert.match(result.stderr, /^db:roles failed: 28P01: password authentication failed for user "postgres"\n$/);
+  assert.equal(`${result.stdout}${result.stderr}`.includes('wrong_password_throwaway'), false, 'the output holds the password it was given');
+  // Compared, not matched and shown: a failure here must not print the output.
+  assert.equal(result.stderr === 'db:roles failed: 28P01: password authentication failed for user "postgres"\n', true, 'stderr should be the one failure line');
   assert.equal(result.stdout, '');
 });
 
@@ -138,5 +141,5 @@ test('a failure names no secret: a database that does not exist', () => {
   });
   assert.equal(result.status, 1, 'status');
   assertNoSecret(`${result.stdout}${result.stderr}`, database);
-  assert.match(result.stderr, /^db:roles failed: 3D000: /);
+  assert.equal(result.stderr === `db:roles failed: 3D000: database "${missing}" does not exist\n`, true, 'stderr should be the one failure line');
 });

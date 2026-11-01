@@ -55,6 +55,11 @@ export function readDbUrl(env: Readonly<Record<string, string | undefined>>, var
   if (!LOCAL_HOSTS.includes(url.hostname)) {
     throw new DbEnvError(`${variable} must point at this machine (127.0.0.1 or localhost).`);
   }
+  // The driver reads settings from the query too, and ?host= would replace the
+  // host checked above. Nothing here needs one.
+  if (url.search !== '' || url.hash !== '') {
+    throw new DbEnvError(`${variable} must have no query or fragment after the database name.`);
+  }
   const user = decode(variable, 'user', url.username);
   if (!userRule.test(user)) throw new DbEnvError(`${variable} has a user name outside the rule ${String(userRule)}.`);
   const password = decode(variable, 'password', url.password);
