@@ -224,6 +224,9 @@ Recorded here as the build goes.
   - The runner leaves a `jiti/` folder under `node_modules/.cache`. It is ignored by git.
 - **`npm audit`:** 13 moderate findings, none in `pg`. See P-44.
 - **`compose.yaml` is written in step 5, not named in the build order.** Will's step 6 needs it to exist.
+- **L-1 needed more than the plan's two commands.** `docker compose port db 5432` printed `127.0.0.1:5432`, but Windows lists no listener for the port (`Get-NetTCPConnection`, `netstat`), so the listing proves nothing here. The check became: connect to `127.0.0.1:5432` (opened) and to this machine's three other IPv4 addresses (none opened), with a short-lived server of the probe's own on all addresses as the control, which answered on all three. Recorded in B16. A first control, the `wg-easy` container's port, was refused on every address, so it proved nothing and was dropped. Will has since shut `wg-easy` off.
+- **The migration logger's filter got its own test,** which the plan didn't list: a failed statement holding the password, to show the filter fires on what the tool really logs.
+- **The sweep has 76 G entries,** more than the plan's list: each role attribute, each rule in `env.ts` and each CI step has its own. The numbers in the threat rows are the final ones.
 
 ## Items
 
