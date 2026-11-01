@@ -9,7 +9,12 @@
     "sweep": "node sweep/sweep.ts",
     "demo": "node demo/main.ts"
   },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
   "devDependencies": {
-    "fast-check": "^4.10.2"
+    "@types/pg": "^8.23.1",
+    "fast-check": "^4.10.2",
+    "node-pg-migrate": "^9.0.0"
   }
 }
