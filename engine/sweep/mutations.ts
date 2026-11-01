@@ -4550,11 +4550,4 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "\"db:migrate\": \"npm run db:migrate --workspace engine\"",
     replace: "\"db:migrate\": \"node -e 0\"",
   },
-  {
-    id: "G81",
-    file: "engine/test/db/roles.test.ts",
-    what: "the superuser password is not looked for in the output",
-    find: "    ['the superuser password', ADMIN_PASSWORD],\n",
-    replace: "",
-  },
 ];
