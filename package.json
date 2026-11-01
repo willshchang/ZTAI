@@ -21,7 +21,10 @@
     "test": "npm run test --workspaces --if-present",
     "sweep": "npm run sweep --workspace engine --",
     "demo": "npm run demo --workspace engine",
-    "test:hooks": "node --test .claude/hooks/protect-paths.test.mjs .claude/hooks/verifier-commands.test.mjs .claude/hooks/hook-registration.test.mjs .claude/hooks/session-root-guard.test.mjs .claude/hooks/project-skills.test.mjs .githooks/git-hooks.test.mjs .github/scripts/changed-files.test.mjs"
+    "test:db": "npm run test:db --workspace engine",
+    "db:roles": "npm run db:roles --workspace engine",
+    "db:migrate": "npm run db:migrate --workspace engine",
+    "test:hooks": "node --test .claude/hooks/protect-paths.test.mjs .claude/hooks/verifier-commands.test.mjs .claude/hooks/hook-registration.test.mjs .claude/hooks/session-root-guard.test.mjs .claude/hooks/project-skills.test.mjs .githooks/git-hooks.test.mjs .github/scripts/changed-files.test.mjs .github/scripts/ci-database.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

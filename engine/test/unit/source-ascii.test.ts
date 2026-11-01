@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 
 const ENGINE = join(import.meta.dirname, '..', '..');
-const SCANNED_FOLDERS = ['src', 'test', 'sweep'];
+const SCANNED_FOLDERS = ['src', 'test', 'sweep', 'db'];
 const CLEAN_LINE = /^[\x20-\x7E\t]*$/;
 
 // Returns one "file:line" entry for each line that holds anything else.
