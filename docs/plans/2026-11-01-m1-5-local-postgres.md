@@ -1,0 +1,234 @@
+# Plan: M1-5 (#25), local Postgres
+
+Accepted by Will on 2026-11-01, with options 1A, 2A, 3A and 4A and the changes listed under "Changes at acceptance". The review chat read it first.
+
+- PR title: `M1-5 (#25): local Postgres` (if GitHub gives another number, the title and this plan follow it; commits keep theirs)
+- Branch: `chore/local-postgres`, off `main` at `aca402f`.
+- Intent: `intent/m1-database.md`, Feature M1-5 only. Nothing from M1-6 or M1-7: no tables, no `withTransaction`, no lifecycle, no record.
+- Modules: Store (Postgres); Intent and plans; Guards; CI; Mutation sweep; Repo layout and ADRs.
+- Effort: High (the intent's constraint).
+
+## Context
+
+The engine has no database. M1-6 and M1-7 put the record and the lifecycle rules in Postgres, and every one of their scenarios runs as a test against a real database under the app role. M1-5 builds the ground for that: a local Postgres on this machine only, migrations that run in order and never change once merged, two database roles created without printing a secret, database tests that can't skip, and the same database in CI.
+
+## Found while planning
+
+Things the brief, the M1 plan or the ADRs don't say. Each has a source.
+
+1. **`npm test` would run the database tests.** `engine/package.json` runs `test/**/*.test.ts`, which reaches `engine/test/db/`. So does the sweep's engine suite (`engine/sweep/judge.ts`, `testArgs`). Unless both are narrowed, `npm test` needs a database, and with no database the sweep stops with "Nothing was swept". The M1 plan says `npm test` stays database-free, but nothing made that true.
+2. **The tool's command line does the opposite of ADR 0004.** In 9.0.0 the `node-pg-migrate` binary sets `single-transaction` to `default: true` ("Combines all pending migrations into a single database transaction", `bin/node-pg-migrate.js` lines 174 to 178). The intent and the ADR both want one transaction per migration. The `runner()` function only joins them when `options.singleTransaction` is truthy (`dist/legacy/runner.js` line 152). So `db:migrate` calls `runner()` with `singleTransaction: false` written out, with a test and a sweep entry.
+3. **The tool's docs site now describes 10.0.0-alpha.7, not 9.0.0.** The 9.0.0 package source, read through unpkg, is the source for the facts above. Read, not run; the spike runs them.
+4. **The plain `.sql` format is there in 9.0.0.** `dist/legacy/sqlMigration.js`: with no `-- Down Migration` section, `down` is `false`. ADR 0004 listed this as not verified.
+5. **The image makes the owner a superuser if we do what the M1 plan says.** The image docs: "The default superuser is defined by the `POSTGRES_USER` environment variable." The M1 plan's four variables have no owner password, so `ztai_owner` would have to be that user. The Postgres docs: "A database superuser bypasses all permission checks".
+6. **The new CI rule can't run on this PR.** The `changes` job runs the base branch's copy of `changed-files.mjs`, so this PR is judged by the old copy. The rule first runs on the next PR. Proof in this PR is the test file running the real script against real repos, and a live check after the merge (L-3).
+7. **`gitleaks dir .` will become a way to read `.env`.** `POSTGRES_PASSWORD=` with a hex value, sent through `gitleaks stdin` on 8.30.1, was flagged. So once `.env` holds such a value, the routine scan can go red, and without `--redact` gitleaks prints the value it found, into Claude's context. The source of `gitleaks dir` (`sources/files.go`, v8.30.1) has no gitignore handling; the dummy test settles whether it reads the file.
+8. **gitleaks doesn't flag a password inside a Postgres URL.** On 8.30.1: `DATABASE_URL=postgres://ztai_owner:<32 hex>@127.0.0.1:5432/ztai` gave "no leaks found", and the v8.30.1 config has no Postgres rule. So a real connection string committed by mistake passes the pre-commit hook and the CI job (P-36).
+9. **Docker prints passwords.** `docker compose config` "resolves variables in the Compose file" (Docker docs), so it prints the value from `.env`. `docker inspect` and `docker exec ... env` show the container's environment (reasoned, not run). Bash can run all of them with no deny rule. B3 names them, and `CLAUDE.md` gets a rule (P-37).
+10. **`Edit(/package.json)` doesn't cover `engine/package.json`.** The permissions docs: a `/path` rule is relative to the settings source and matches only at its anchored location. This PR changes `engine/package.json`, and it decides what `npm test` and `test:db` run. The Edit tool is used as the rule says, but no prompt appears for that file (reasoned from the docs, not tested). Will reads it in the diff, and CI lists it (P-34).
+11. **A `compose.override.yaml` would change the port binding quietly.** Docker docs: with no `-f`, "Compose searches the working directory and its parent directories for a `compose.yaml` and a `compose.override.yaml` file." A test fails if one is in the repo. It can't see one in a parent folder.
+12. **The intent's constraint is wider than the brief's threat list.** "Every control lands with its sweep entries and its threat row in the same PR." The loopback binding, the no-secret output and the can't-skip guard are controls too (decision 3).
+13. **Docker Desktop was not running** on 2026-10-31 and 2026-11-01. Installed: Docker 29.8.2, Compose v5.5.1. Nothing listens on port 5432 (`netstat`).
+
+## Decisions taken
+
+| # | Question | Will's answer |
+|---|---|---|
+| 1 | Is `ztai_owner` a superuser? | **A. No.** The image's `postgres` superuser is used by `db:roles` and the test harness only, and the engine never connects with it. `db:roles` creates `ztai_owner` and `ztai_app`, neither a superuser, and makes `ztai_owner` the database's owner. A test fails if either gains `SUPERUSER`, `CREATEDB`, `CREATEROLE` or `BYPASSRLS` |
+| 2 | Migration file format? | **A. Plain `.sql`**, named `0001_name.sql`, with no Down section. A short ADR 0009; ADR 0004's status becomes "Superseded in part by 0009" |
+| 3 | Threat rows beyond the brief's list? | **A. Add them.** New row B16, and one line each in B13, B1 and B5 |
+| 4 | What counts as a clean `gitleaks dir .` in this PR's push, if it reads `.env`? | **A.** The same two scans, with `--redact` added. A finding whose file is `.env` is reported in the PR body by path and rule only, and doesn't stop the push. Any other finding stops it. Fix day 2 changes the routine |
+
+## Changes at acceptance
+
+1. Items are numbered from P-33; `#24 P-32` already exists. The Docker Item Will called P-36 in his message is P-37 here.
+2. Each script reads only the variable it needs. A unit test fails if `db:migrate` reads `ADMIN_DATABASE_URL`; only `db:roles` and the test harness may.
+3. The dummy gitleaks test runs right after the spike, before Will creates `.env`.
+4. The spike's container and scratch files are removed, and the handoff says so.
+5. Docker commands that print values stay a `CLAUDE.md` rule for now (P-37).
+6. Every handoff starts with "In plain words": a few lines on what changed, what it protects, and what Will needs to do or decide.
+
+## Versions, checked against official pages on 2026-10-31
+
+| Thing | Choice | What the page says | Source |
+|---|---|---|---|
+| `pg` | `^8.23.1`, dependency of `engine` | npm: 8.23.1, MIT, `node >= 16`. `escapeLiteral` is in its utilities docs. Reason for a runtime dependency: ADR 0005 | https://www.npmjs.com/package/pg , https://node-postgres.com/apis/utilities |
+| `@types/pg` | `^8.23.1`, dev | npm: 8.23.1, MIT | https://www.npmjs.com/package/@types/pg |
+| `node-pg-migrate` | `^9.0.0`, dev | npm: 9.0.0, MIT, ESM (`"type": "module"`), `node >=20.11.0`, peers `pg >=4.3.0 <9.0.0` and `@types/pg >=6.0.0 <9.0.0`. Pulls in `glob`, `jiti` and `yargs` | https://www.npmjs.com/package/node-pg-migrate |
+| Postgres image | `postgres:18.6@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81` | Versioning page: 18 is the newest listed, current minor 18.6, supported to November 14, 2030. Docker Hub: tag 18.6 has this digest, updated 2026-10-31. Volume at `/var/lib/postgresql` from 18 | https://www.postgresql.org/support/versioning/ , https://hub.docker.com/_/postgres |
+| Postgres 19 | Not used | Front page: "PostgreSQL 19 RC 1 Released!" (October 15, 2026). Docker Hub has `19rc1` and no `19`. The roadmap lists the next minor release as November 12, 2026 | https://www.postgresql.org/ , https://www.postgresql.org/developer/roadmap/ |
+| `--env-file-if-exists` | Used | Node docs: "v24.10.0, v22.21.0: The `--env-file-if-exists` flag is no longer experimental", and "an error is not thrown if the file does not exist". Environment beats file. "Any text after a `#` is treated as a comment" | https://nodejs.org/api/cli.html |
+
+The pin by digest matches B5's pinning of actions. The digest moves when the image is rebuilt, so it is rechecked at the build. The image stays raised by hand, like gitleaks, because the two lines must move together (P-38).
+
+**Not verified when this was accepted, said plainly:**
+
+- Anything about `node-pg-migrate` beyond reading its source. The spike runs it.
+- Whether `gitleaks dir .` reads a gitignored file. The dummy test settles it.
+- Whether a service container's `ports` takes `127.0.0.1:5432:5432`. GitHub's example uses another form. The first CI run shows it.
+- How Dependabot treats a tag with a digest. The docs say it "supports Docker Compose in a similar way to Docker", and for Actions "only supports updates to GitHub Actions using the GitHub repository syntax", so it wouldn't touch a service image in the workflow (a reading of the docs).
+- Whether Node treats a variable set to empty in the environment as "set" and leaves `.env` out. The can't-skip test depends on it. The spike checks it.
+- `log_statement` and `log_min_error_statement`: from memory. The logging docs weren't readable through the fetch.
+- That Azure's managed Postgres gives customers no superuser: from memory, not checked.
+
+## The spike (first code step, nothing committed)
+
+In the scratchpad, against a throwaway container on another port (`docker run` with a spike-only password, `127.0.0.1:55432`). It needs Docker running and no `.env`. It stops at the first failure, and the result is reported. The container and the scratch files are removed afterwards, and the handoff says so.
+
+| # | Checks | Passes when |
+|---|---|---|
+| 1 | `import { runner } from 'node-pg-migrate'` from an ESM `.ts` file on Node 24, type stripping | It loads and runs |
+| 2 | A `.sql` file with several statements and a `$$` function body | The function body reaches Postgres unchanged |
+| 3 | No Down section | `direction: 'down'` is refused |
+| 4 | `singleTransaction: false`, the second of three fails | The first stays, the second and third left nothing |
+| 5 | Run twice | Each migration ran once |
+| 6 | A new file numbered below one already applied | Refused by `checkOrder` |
+| 7 | A folder holding only `.gitkeep` | It runs with nothing to do, and `.gitkeep` isn't read as a migration |
+| 8 | Wrong password, malformed URL | Nothing printed through `logger` or the thrown error holds the password |
+| 9 | A variable set to empty in the environment, and `--env-file-if-exists` | The file does not fill it in |
+| 10 | After install | No install scripts in the lock file (`hasInstallScript`), `npm audit` output recorded |
+
+**Fallback, in order.** If only the `.sql` format fails (2, 3): `.js` files with `pgm.sql` and `export const down = false`, the M1 plan's Plan A, which then needs no ADR. If the runner itself fails (1, 4, 5, 6, 8): a small runner of our own, about 80 lines, and a new ADR supersedes ADR 0004 in this PR (the M1 plan's fallback). Either way the build stops and Will is told.
+
+## The dummy gitleaks test
+
+Right after the spike, before Will creates `.env`, in the scratchpad, not in the repo. A new git repo with `.gitignore` naming `ignored-dummy.txt`, and two files holding the same made-up value: one ignored, one not. `gitleaks dir . --redact --no-banner --verbose`, then `git status` to show the ignored file is ignored. Reported as P-35 with the output. The file isn't named `.env`, because creating one with a shell command would step around the deny rule, even for a dummy. The v8.30.1 config's global path allowlist has no `.env` pattern (read, not run), so the name shouldn't matter.
+
+## What gets built
+
+**`compose.yaml`** (repo root). One service, `db`: the image above, `POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}` (the Compose docs: "otherwise exit with error"), `POSTGRES_DB: ztai`, port `"127.0.0.1:5432:5432"`, named volume at `/var/lib/postgresql`, a `pg_isready` healthcheck. `POSTGRES_USER` stays unset, so it is `postgres`.
+
+**`engine/db/env.ts`.** Reads and checks one URL at a time, by the name the caller gives, into a frozen copy. Refuses with a named reason that holds no value: a missing or empty variable, a URL that can't be parsed, a host other than `127.0.0.1` or `localhost`, a user that isn't `ztai_` plus lower-case letters, digits and `_` (or `postgres` for the admin URL), a database name outside the same rule. The host check is there because the harness creates and drops databases. This file names no variable itself.
+
+**`engine/db/roles.ts`** (`npm run db:roles`). The one script that reads `ADMIN_DATABASE_URL`, with `DATABASE_URL` and `APP_DATABASE_URL`. Role names and passwords come from the two URLs, so each password is written once. Creates each role if it's missing, and always sets `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION` and the password. Makes the owner the database's owner. `REVOKE ALL ON DATABASE ... FROM PUBLIC`, `GRANT CONNECT` to both. The password can't be a query parameter in `CREATE ROLE`, so it goes through `pg.escapeLiteral`. The CREATE ROLE docs warn it "might also be logged in the client's command history or the server log", so the session first sets `log_statement` to `none` and `log_min_error_statement` to `panic` (no test covers this, P-41). Prints fixed lines and role names only. An error prints a fixed line plus Postgres's `code`, with any password in the text replaced.
+
+**`engine/db/migrate.ts`** (`npm run db:migrate`). Reads `DATABASE_URL` and nothing else. Calls `runner()` with `dir` set to `engine/migrations`, `direction: 'up'`, `checkOrder: true`, `singleTransaction: false`, `migrationsTable: 'pgmigrations'`, and a logger that prints migration names and passes other text through the same password filter. It exports a function that takes `dir`, so tests can point it at a temp folder. The real folder holds only `engine/migrations/.gitkeep` until M1-6.
+
+**`engine/test/db/harness.ts`.** Requires `ADMIN_DATABASE_URL` at load, and throws "ADMIN_DATABASE_URL is missing" if it isn't there. Makes a random database and random `ztai_test_*` roles per test file by running the real `db:roles` script, and drops them after. Tests never touch `ztai_owner`, `ztai_app` or the database `ztai`, so a mutated script run by the sweep can't leave the real roles changed.
+
+**Scripts.** Engine: `test` becomes `node --test "test/unit/**/*.test.ts" test/smoke.test.ts`; `test:db`, `db:roles` and `db:migrate` load `--env-file-if-exists=../.env`; `sweep` loads it too, so the `db` suite can reach the database. Root: `db:roles`, `db:migrate` and `test:db` call the workspace, and `test:hooks` adds the new test file.
+
+**`.github/scripts/changed-files.mjs`.** A new rule: any change under `engine/migrations/` (case ignored) with a status other than `A` fails the job with `::error file=<path>,title=Merged migration changed::`, naming the file. It reads the diff from the merge base with `--no-renames`, so a rename arrives as a delete and an add, and the delete fails. A file on the merge base is a file on `main`, so a file added earlier on the same branch shows as `A` and can still change, as ADR 0004 says. New files are listed in the job summary. `engine/migrations/` and `compose.yaml` join the guard list.
+
+**`.github/workflows/ci.yml`**, the `check` job. A `postgres` service with the same image, `POSTGRES_PASSWORD`, `POSTGRES_DB: ztai`, the port, and health options. Job-level `env` for the three URLs. After `npm test`: `npm run db:roles`, `npm run db:migrate`, `npm run test:db`.
+
+**`.claude/settings.json`.** `Edit(/engine/migrations/**)` in `ask`. The docs: "`Edit` rules apply to all built-in tools that edit files". `protect-paths` is not changed.
+
+**Sweep.** A fourth suite, `db`: `testArgs` runs `test/db/**/*.test.ts` and `test/unit/db/**/*.test.ts`; `suiteOf` gives it `engine/db/`. The engine suite narrows the same way as `npm test`. `EXTRA_FILES` gains `compose.yaml` and the new test file. `source-ascii.test.ts` adds the `db` folder. Entries use the new letter G.
+
+## `.env`
+
+Will creates it at the repo root; Claude never reads it. Names and URL shape:
+
+```
+POSTGRES_PASSWORD=<value A>
+ADMIN_DATABASE_URL=postgres://postgres:<value A>@127.0.0.1:5432/ztai
+DATABASE_URL=postgres://ztai_owner:<value B>@127.0.0.1:5432/ztai
+APP_DATABASE_URL=postgres://ztai_app:<value C>@127.0.0.1:5432/ztai
+```
+
+Three different values, Will's own, letters and digits only: a URL breaks on `@`, `/` and `:`, Node's reader cuts at `#`, and Compose reads `$`.
+
+There's no `.env.example`: `.gitignore` ignores `.env.*`, and the deny rules cover it. The README lists the names.
+
+## CI's database
+
+A throwaway password written in the workflow, **never a GitHub secret**. There's nothing to protect: the database lives for one job on one runner and holds test data. A secret would suggest otherwise, and a PR from a fork wouldn't get it. Values, each run through `gitleaks stdin --redact` on 8.30.1 (the version CI pins) on 2026-10-31:
+
+| Line | Result |
+|---|---|
+| `POSTGRES_PASSWORD: ci_only_throwaway` | no leaks found |
+| `ADMIN_DATABASE_URL: postgres://postgres:ci_only_throwaway@127.0.0.1:5432/ztai` | no leaks found |
+| `DATABASE_URL: postgres://ztai_owner:ci_only_owner_throwaway@127.0.0.1:5432/ztai` | no leaks found |
+| `APP_DATABASE_URL: postgres://ztai_app:ci_only_app_throwaway@127.0.0.1:5432/ztai` | no leaks found |
+| Control: a random-looking 16-character value on the `POSTGRES_PASSWORD:` line | **flagged**, `generic-api-key`, entropy 4.0, so the scanner was working |
+
+Why it passes: `generic-api-key` has an allowlist `^[a-zA-Z_.-]+$`, so letters and underscores never count. No `#gitleaks:allow` and no `.gitleaksignore` is needed. A test holds the values to that shape and fails on `secrets.` in the job. The `secrets` job then scans the real commit on the PR.
+
+## One row per M1-5 scenario
+
+Entry ids are G numbers, in `engine/sweep/mutations.ts`. Each mutation counts only if a fixed test catches it. The final numbering and the catching tests are in the sweep's table in the PR.
+
+| Scenario | The test or check that proves it | Sweep entries |
+|---|---|---|
+| **The database answers on this machine only** | `engine/test/unit/db/compose.test.ts`: exactly one port line, exactly `127.0.0.1:5432:5432`; password required; no `POSTGRES_HOST_AUTH_METHOD`; image pinned with a digest and equal to `ci.yml`'s; no `compose.override.*` in the repo. **Live L-1** (a text test can't see what Docker does) | Drop `127.0.0.1`; `0.0.0.0`; a second port line; a default password in place of `:?`; add `trust`; drop the digest |
+| **Migrations run in order** | `engine/test/db/migrate.test.ts`, on an empty test database with fixture files in a temp folder: all run, in number order; a second run changes nothing; the second of three fails, the first stays and the rest left nothing (own transaction); a file numbered below an applied one is refused; `db:migrate` as the app role is refused. `engine/test/unit/db/migrations-folder.test.ts`: every file in `engine/migrations/` is `.gitkeep` or `NNNN_name.sql`, none has a Down section | `singleTransaction: true`; `checkOrder: false`; `count: 1`; Down section allowed; name rule loosened |
+| **A merged migration can't change** | `.github/scripts/changed-files.test.mjs`: as functions (modified, deleted, type changed, another case, each fails and names the file; `engine/migrations-old/x` and `docs/engine/migrations/x` don't count), and the real script run the way CI runs it on real repos, one per case including a rename. **Live L-3** after the merge | D passes; M passes; T passes; folder match in one case only; near-miss folder counts; the rule doesn't fail the job; the message doesn't name the file |
+| **A new migration passes** | The same file: a PR that only adds a file exits 0, as function and on a real repo; a file added and then changed on the same branch exits 0 | An added file fails |
+| **Creating the app role prints no secret** | `engine/test/db/roles.test.ts`: the real script as a child process with random passwords. Output holds neither the password, its URL-encoded form nor any URL, on success and on a second run; a failure message never echoes the output back. The roles get the attributes above; the app can't create a table or a temp table. `engine/test/unit/db/env.test.ts`, no database: a malformed URL holding a marker password, a missing variable, a refused connection on port 1, a remote host: each names its reason, none prints the marker. `db:migrate` reads only `DATABASE_URL`: a recording test on the environment it is given, and a scan that only `roles.ts` names `ADMIN_DATABASE_URL` under `engine/db` and `engine/src` | Print the URL on success; print the raw error; owner `SUPERUSER`; app `CREATEDB`; `GRANT ALL` for `GRANT CONNECT`; drop the `REVOKE`; no `escapeLiteral`; remote host accepted; role name rule dropped; reason prints the value; `db:migrate` prints the URL; `db:migrate` reads the admin URL |
+| **Database tests can't skip** | `engine/test/unit/db/test-db-guard.test.ts`, in `npm test`: runs `npm run test:db` with `ADMIN_DATABASE_URL` set to empty (so `.env` can't fill it in, per spike 9). Exit is not 0, the output names the variable, and no test reports as skipped. Also checks `npm test`'s glob doesn't reach `test/db`. `.github/scripts/ci-database.test.mjs`: the `check` job runs `db:roles`, `db:migrate` and `test:db` after `npm test`, no `continue-on-error`, `if:` or `\|\| true`, values in the allowed shape, no `secrets.` | Harness exits 0 when missing; harness skips; `test:db` glob matches nothing; `npm test` back to `test/**`; the sweep's engine suite back to `test/**`; no `test:db` step; no `db:migrate` step; `continue-on-error`; a `secrets.` value; image differs from `compose.yaml` |
+| **An edit to a migration asks Will** | `.claude/hooks/hook-registration.test.mjs`: the exact rule is in `ask`, not in `allow`. `changed-files.test.mjs`: `engine/migrations/` is on the guard list. **Live L-2**, in the default permission mode | Ask rule removed; rule narrowed to one file type; migrations off the guard list; `compose.yaml` off the guard list |
+
+The ask rule covers Claude's file tools only. A shell write skips it; the CI list and the merged-migrations rule stand behind it.
+
+## Threat model edits in this PR
+
+- **B7, index and entry: status `Manual`.** Control: Will checks CI before every merge, a documented human step (proposal B9, "only the owner merges, only when CI is green"). Limit: nothing stops a merge on red, and GitHub Pro rulesets would. GitHub: rulesets are available "in public and private repositories with GitHub Pro", and in public ones only on Free; this repo is private. Check it: the PR's checks list.
+- **B3.** Added to the status: since M1-5 a real `.env` exists at the repo root, and a Bash or PowerShell command can still read it, for example `cat`, `node -e`, `docker compose config`, `docker inspect`, or a gitleaks report without `--redact`. **Gap, scheduled before M1b.** The row stays Partial; the sentence says which part is the Gap.
+- **B15, new: a merged migration is changed.** Control: the CI rule and the ask rule. Status Partial. Limits: a red check doesn't block a merge (B7); the workflow comes from the PR (B11); the rule first runs on the PR after this one; the ask rule covers Claude's file tools only.
+- **B14.** "left for when B7 closes" becomes "left for when a red check blocks a merge" (decision 4 of the intent). The registry's triggers are the reviewer's to change.
+- **B16, new: the local database and its passwords.** Loopback binding, no secret in output, each script reads only the variable it needs, throwaway values, the owner not a superuser. Partial: Docker's own behaviour rests on L-1, and the server log limit is P-41.
+- **B13** gains the can't-skip guard. **B1** gains Found 8. **B5** gains the image pin, raised by hand.
+
+## Setup docs
+
+There is no setup doc in the repo. A new `## Local database` section in `README.md`, under "How it's built", opens with the line: **`.env` holds throwaway local values only. A real secret never sits on a developer's machine; production uses Key Vault or a managed identity.** Then the variable names, start, roles, migrate, test, and the wipe command. The README's status line ("No database, API or app code yet") changes too.
+
+`CLAUDE.md` gets the commands, the guard list gains `engine/migrations/` under "Never", and a rule that Claude doesn't run `docker compose config`, `docker inspect` or `docker exec ... env`, and always runs gitleaks with `--redact` here.
+
+## Guard files touched
+
+All through the Edit tool, or Write for a new file. The lock file changes only through `npm install`, after the Edit of the manifest.
+
+| File | Why | Prompt? |
+|---|---|---|
+| `.claude/settings.json` | The ask rule | Yes |
+| `.claude/hooks/hook-registration.test.mjs` | Its test | Yes |
+| `.github/workflows/ci.yml` | The service, the steps | Yes |
+| `.github/scripts/changed-files.mjs` | The rule, the guard list | Yes |
+| `.github/scripts/changed-files.test.mjs` | Its tests | Yes |
+| `.github/scripts/ci-database.test.mjs` | New (Write) | Yes |
+| `package.json` | Scripts, `test:hooks` | Yes |
+| `engine/package.json` | Dependencies, scripts | **No, see P-34** |
+
+Not touched: `.githooks/`, `.gitignore`, `eslint.config.mjs`, `.github/dependabot.yml`, `.claude/agents/`, the hooks themselves.
+
+## Build order
+
+1. Branch, first commit (hash checks), plan commit.
+2. **Will:** start Docker Desktop.
+3. Spike. If it fails, stop. Remove its container and scratch files.
+4. Dummy gitleaks test.
+5. Manifest Edit, `npm install`, `git status`.
+6. **Will:** create `.env`, then `docker compose up -d` and `docker compose ps`. L-1.
+7. `engine/db/`, harness, tests.
+8. CI rule and tests, workflow and tests, ask rule and test.
+9. Sweep suite and entries; run the G entries, the J and L entries, and a sample of each old suite, because the globs changed. Baseline counts before and after, so nothing drops out of `npm test`.
+10. Docs: threat model, README, `CLAUDE.md`, ADR 0009, drift notes.
+11. Every check in Verification. One `verifier` run (light, read-only, a few minutes; its `db:*` commands will be NOT RUN, because its hook allows only `npm run test*`).
+12. **Will:** switch to the default permission mode for L-2.
+13. Both gitleaks scans, push, PR with results. The handoff. Then the review.
+
+## Verification
+
+`npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks`, `npm run db:roles`, `npm run db:migrate`, `npm run test:db`, `npm run sweep -- <the ids> --markdown`, output pasted. CI's `check`, `secrets` and `changes` jobs green. `npm test` passes with Docker stopped. Live checks L-1, L-2 and L-3.
+
+## Drift from the plan
+
+Recorded here as the build goes.
+
+## Items
+
+| ID | Kind | Grade | Area | Module | Impact | Issue | Suggested decision and why | When |
+|---|---|---|---|---|---|---|---|---|
+| #25 P-33 | Gap | Low | Workshop | Mutation sweep | Workshop | After this PR a full `npm run sweep` needs Docker and `.env`, or it stops with "Nothing was swept" | Accept: it fails closed. Documented in `CLAUDE.md` | This PR |
+| #25 P-34 | Gap | Low | Workshop | Guards | Workshop | The ask rule `Edit(/package.json)` is anchored to the root, so `engine/package.json`, which decides what `npm test` and `test:db` run, gets no prompt (reasoned from the permissions docs, not tested). CI lists it | Add `Edit(/**/package.json)`. Not here: this PR has enough guard changes | Fix day 2 |
+| #25 P-35 | Gap | Low | Workshop | Guards; CI | Workshop | Whether `gitleaks dir .` reads a gitignored file. Source read, no gitignore handling; dummy test pending, its result replaces this line | The intent logs it for fix day 2. If it does, change the routine there (`--redact`, and scan what git tracks or exclude `.env`) | Fix day 2 |
+| #25 P-36 | Gap | Low | Workshop | Guards; CI | Workshop | gitleaks 8.30.1 finds nothing in `DATABASE_URL=postgres://user:<32 hex>@host/db` (stdin run), and its config has no Postgres rule. A real connection string committed by mistake passes the hook and the CI job | A `.gitleaks.toml` rule for a password in a Postgres URL, allowing `ci_only_*`. It needs its own tests. No real secret exists until M4 | Fix day 2, before M4 at the latest |
+| #25 P-37 | Gap | Low | Workshop | Guards | Workshop | Bash can read `.env`, and Docker commands print its values (`docker compose config` per its docs; `docker inspect` and `docker exec env` reasoned, not run). The deny rules cover Claude's file tools. `CLAUDE.md`'s rule is an instruction | Stays a `CLAUDE.md` rule for now (Will, at acceptance). B3's Gap. A fix is a design of its own, since a command rule matches text only and `gitleaks` itself reads the file | Before M1b |
+| #25 P-38 | Hardening | Low | Workshop | CI | Workshop | The Postgres image lives in two lines, with no bot to raise them together. The next minor is due November 12, 2026, and 19 is at RC1 | Raise by hand like gitleaks; a test keeps the two equal, and the digest is rechecked at each raise. Move to 19 after its first minor | Fix day 2 for the next minor |
+| #25 P-39 | Gap | Low | Workshop | CI | Workshop | The merged-migrations rule first runs on the PR after this one, because CI takes the base branch's copy | By design (B12). L-3 proves it after the merge | After merge |
+| #25 P-40 | Gap | Low | Engine | Store (Postgres); CI | Workshop | A new migration numbered below a merged one passes CI: CI's database is always empty, so `checkOrder` has nothing to compare (reasoned from the source, not tested) | Fail it in `changed-files.mjs` with the base branch's file list. Add it with M1-6's first real migration, when it starts to matter | M1-6 or fix day 2 |
+| #25 P-41 | Gap | Low | Engine | Store (Postgres) | Workshop | `db:roles` sets its session so a failed `CREATE ROLE` shouldn't reach the server log (the CREATE ROLE docs warn it may). No test covers those settings. Passwords are throwaway | Accept for local and CI, named in B16. Revisit how roles are made at deploy | M4 |
+| #25 P-42 | Docs | Nit | Docs | Repo layout and ADRs | Docs | ADR 0004 links the tool's docs site, which now shows 10.0.0-alpha.7, not the 9.0.0 we pin. The binary's `single-transaction` default disagrees with the ADR's "One transaction each" | ADR 0009 says the facts come from the 9.0.0 package and that `db:migrate` uses `runner()` | This PR |
+| #25 P-43 | Docs | Nit | Docs | Intent and plans | Docs | `intent/m1-database.md` has `Plan: docs/plans/<file>`, and copying by hash means Claude Code can't fill it in. Also `Status: Ready` where the template has lower case | Whoever edits the intent next fills it in, with a new hash | M1-6 |
