@@ -3924,7 +3924,7 @@ export const MUTATIONS: readonly Mutation[] = [
     find: "const PURE_FILES = ['canonical/canonical.ts', 'name-rules/name-rules.ts'];",
     replace: "const PURE_FILES = ['canonical/canonical.ts'];",
   },
-  // M1-5 (#25): the local database, the merged-migrations rule, the ask rule.
+  // M1-5 (#26): the local database, the merged-migrations rule, the ask rule.
   {
     id: "G1",
     file: "compose.yaml",
@@ -4519,7 +4519,7 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "\"Edit(/engine/migrations/*.sql)\"",
     suite: "claude-hooks",
   },
-  // From the verifier's run on M1-5 (#25).
+  // From the verifier's run on M1-5 (#26).
   {
     id: "G77",
     file: "engine/db/env.ts",
