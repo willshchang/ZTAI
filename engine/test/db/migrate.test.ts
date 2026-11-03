@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { clientConfig } from '../../db/env.ts';
 import { migrateConfig, runMigrations } from '../../db/migrate.ts';
 import { MIGRATE_SCRIPT, newDatabase, runRoles, runScript, withClient } from './harness.ts';
 import type { TestDatabase } from './harness.ts';
@@ -108,7 +109,7 @@ test('a file with no Down section can\'t be run backwards', async () => {
   const dir = folderWith({ '0001_first.sql': 'CREATE TABLE kept_table (id int);' });
   await migrate(database, dir);
   await assert.rejects(
-    runner({ databaseUrl: database.ownerUrl, dir, direction: 'down', count: 1, migrationsTable: 'pgmigrations', logger: { debug() {}, info() {}, warn() {}, error() {} } }),
+    runner({ databaseUrl: clientConfig(migrateConfig({ DATABASE_URL: database.ownerUrl })), dir, direction: 'down', count: 1, migrationsTable: 'pgmigrations', logger: { debug() {}, info() {}, warn() {}, error() {} } }),
     /disabled down migration/,
   );
   assert.equal(await tableExists(database, 'kept_table'), true);

@@ -7,9 +7,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 
-import { ADMIN_USER, DbEnvError, ROLE_NAME, describeError, hideSecrets, readDbUrl } from '../../../db/env.ts';
-import { migrateConfig } from '../../../db/migrate.ts';
-import { rolesConfig, rolesSecrets } from '../../../db/roles.ts';
+import pg from 'pg';
+
+import { ADMIN_USER, DbEnvError, ROLE_NAME, clientConfig, describeError, hideSecrets, readDbUrl } from '../../../db/env.ts';
+import { migrateConfig, runMigrations } from '../../../db/migrate.ts';
+import { applyRoles, rolesConfig, rolesSecrets } from '../../../db/roles.ts';
 
 const ENGINE = join(import.meta.dirname, '..', '..', '..');
 const ROLES_SCRIPT = join(ENGINE, 'db', 'roles.ts');
@@ -19,6 +21,12 @@ const MARKER = 'MARKERpw12345';
 function good(role: string, database = 'ztai'): string {
   return `postgres://${role}:${MARKER}@127.0.0.1:5432/${database}`;
 }
+
+const ALL_GOOD = { ADMIN_DATABASE_URL: good('postgres'), DATABASE_URL: good('ztai_owner'), APP_DATABASE_URL: good('ztai_app') };
+
+// The printable rule as a refusal prints it, built in code so this file holds
+// no escape a tool could turn into the real character (CLAUDE.md).
+const PRINTABLE_RULE = `/^[${String.fromCharCode(92)}x21-${String.fromCharCode(92)}x7E]+$/`;
 
 function refusal(env: Record<string, string | undefined>, variable: string, rule: RegExp): string {
   try {
@@ -33,7 +41,7 @@ function refusal(env: Record<string, string | undefined>, variable: string, rule
 
 test('a good URL is read into a frozen copy', () => {
   const read = readDbUrl({ DATABASE_URL: good('ztai_owner') }, 'DATABASE_URL', ROLE_NAME);
-  assert.deepEqual(read, { variable: 'DATABASE_URL', url: good('ztai_owner'), user: 'ztai_owner', password: MARKER, database: 'ztai' });
+  assert.deepEqual(read, { variable: 'DATABASE_URL', host: '127.0.0.1', port: 5432, user: 'ztai_owner', password: MARKER, database: 'ztai' });
   assert.equal(Object.isFrozen(read), true);
   assert.equal(readDbUrl({ A: 'postgresql://ztai_a:p@localhost/z' }, 'A', ROLE_NAME).password, 'p');
   assert.equal(readDbUrl({ A: good('postgres') }, 'A', ADMIN_USER).user, 'postgres');
@@ -57,6 +65,91 @@ test('a URL that can\'t be read is refused, and the reason holds nothing of it',
   for (const text of [`postgres://u:${MARKER}@[bad:5432/z`, `postgres://u:${MARKER}@127.0.0.1:notaport/z`, MARKER]) {
     assert.equal(refusal({ A: text }, 'A', ROLE_NAME), "A can't be read as a URL.", text);
   }
+});
+
+// Review R1-1 of #26: URL drops a leading space, and tabs and line breaks
+// anywhere, and the driver's reader doesn't. Such text is refused before it is
+// read, not cleaned up. The characters are built in code (CLAUDE.md).
+test('text with a space, a tab, a line break, a control character or non-ASCII is refused before it is read', () => {
+  const char = (code: number) => String.fromCharCode(code);
+  const cases = [
+    ['a leading space', ` ${good('ztai_a')}`],
+    ['a trailing space', `${good('ztai_a')} `],
+    ['a space inside', `postgres://ztai_a:${MARKER}@127.0.0.1 :5432/z`],
+    ['a tab inside', `postgres://ztai_a:${MARKER}@127.0.0.1${char(9)}:5432/z`],
+    ['a newline', `${good('ztai_a')}${char(10)}`],
+    ['a carriage return', `${char(13)}${good('ztai_a')}`],
+    ['a control character', `postgres://ztai_a:${MARKER}${char(1)}@127.0.0.1:5432/z`],
+    ['DEL', `${good('ztai_a')}${char(127)}`],
+    ['a letter outside ASCII', `postgres://ztai_a:${MARKER}${char(0xe9)}@127.0.0.1:5432/z`],
+    ['spaces only', '   '],
+  ] as const;
+  const reasons = cases.map(([label, text]) => {
+    const reason = refusal({ A: text }, 'A', ROLE_NAME);
+    assert.equal(reason.startsWith('A has a character outside the rule /^['), true, label);
+    assert.equal(reason.endsWith(']+$/: printable ASCII, no space.'), true, label);
+    return reason;
+  });
+  assert.equal(new Set(reasons).size, 1, 'each case should get the same reason');
+});
+
+test('a port is digits from 1 to 65535, and 5432 when it is left out', () => {
+  const port = (text: string) => readDbUrl({ A: text }, 'A', ROLE_NAME).port;
+  assert.equal(port(`postgres://ztai_a:${MARKER}@127.0.0.1/z`), 5432);
+  assert.equal(port(`postgres://ztai_a:${MARKER}@127.0.0.1:55432/z`), 55432);
+  assert.equal(port(`postgres://ztai_a:${MARKER}@127.0.0.1:1/z`), 1);
+  assert.equal(port(`postgres://ztai_a:${MARKER}@127.0.0.1:65535/z`), 65535);
+  assert.equal(refusal({ A: `postgres://ztai_a:${MARKER}@127.0.0.1:0/z` }, 'A', ROLE_NAME), 'A has a port outside 1 to 65535.');
+  for (const text of ['65536', '-1', '5432x', '1e3']) {
+    assert.equal(refusal({ A: `postgres://ztai_a:${MARKER}@127.0.0.1:${text}/z` }, 'A', ROLE_NAME), "A can't be read as a URL.", text);
+  }
+});
+
+test('the client config is the checked parts and nothing else', () => {
+  const config = clientConfig(readDbUrl({ A: `postgres://ztai_a:${MARKER}@localhost:55432/z` }, 'A', ROLE_NAME));
+  assert.deepEqual(config, { host: 'localhost', port: 55432, user: 'ztai_a', password: MARKER, database: 'z' });
+  assert.equal(Object.isFrozen(config), true);
+});
+
+// What pg is handed (review R1-1 of #26). With the printable rule in place no
+// known text makes URL and the driver disagree, so a test of where a script
+// connects can't tell the parts from the text. This one looks at what is
+// handed over: pg.Client is replaced by one that records its config and never
+// connects. node-pg-migrate makes its client with the same pg.Client.
+test('db:roles and db:migrate hand pg the checked parts, never the URL text', async () => {
+  const handed: unknown[] = [];
+  class Recording {
+    constructor(config: unknown) {
+      handed.push(config);
+    }
+    connect(done?: (error: Error) => void): Promise<void> | undefined {
+      const error = new Error('recorded, not connected');
+      if (done === undefined) return Promise.reject(error);
+      done(error);
+      return undefined;
+    }
+    end(): Promise<void> {
+      return Promise.resolve();
+    }
+  }
+  const real = pg.Client;
+  assert.equal(Reflect.set(pg, 'Client', Recording), true, 'pg.Client could not be replaced');
+  try {
+    const roles = rolesConfig({ ...ALL_GOOD, ADMIN_DATABASE_URL: `postgres://postgres:${MARKER}@localhost:55432/ztai` });
+    await assert.rejects(applyRoles(roles), /recorded, not connected/);
+    await assert.rejects(runMigrations(migrateConfig({ DATABASE_URL: good('ztai_owner') }), () => {}), /recorded, not connected/);
+  } finally {
+    Reflect.set(pg, 'Client', real);
+  }
+  assert.equal(handed.length, 2, 'each script should make one client');
+  for (const config of handed) {
+    assert.equal(typeof config, 'object', 'pg was handed a text');
+    assert.equal(Object.hasOwn(config as object, 'connectionString'), false, 'pg was handed a connection string');
+  }
+  assert.deepEqual(handed, [
+    { host: 'localhost', port: 55432, user: 'postgres', password: MARKER, database: 'ztai' },
+    { host: '127.0.0.1', port: 5432, user: 'ztai_owner', password: MARKER, database: 'ztai' },
+  ]);
 });
 
 test('only a Postgres URL is read', () => {
@@ -156,6 +249,14 @@ test('the scan finds the name when it is there', () => {
   assert.deepEqual(filesNaming(join(ENGINE, 'db'), 'DbEnvError').sort(), ['db/env.ts', 'db/migrate.ts', 'db/roles.ts']);
 });
 
+// A tripwire next to the test of what pg is handed, for the test harness too,
+// which that test can't load: it needs a database URL. A connection string
+// built under another name gets past it.
+test('under engine/db and engine/test/db nothing hands pg a connection string', () => {
+  assert.deepEqual(filesNaming(join(ENGINE, 'db'), 'connectionString'), []);
+  assert.deepEqual(filesNaming(join(ENGINE, 'test', 'db'), 'connectionString'), []);
+});
+
 test('db:roles refuses settings that don\'t fit together', () => {
   const owner = good('ztai_owner');
   const app = good('ztai_app');
@@ -215,14 +316,15 @@ function runScript(script: string, env: Record<string, string>): { status: numbe
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: `${result.stdout}${result.stderr}` };
 }
 
-const ALL_GOOD = { ADMIN_DATABASE_URL: good('postgres'), DATABASE_URL: good('ztai_owner'), APP_DATABASE_URL: good('ztai_app') };
-
 test('db:roles with a setting it can\'t use refuses by name, and prints no value', () => {
   const cases: Array<[Record<string, string>, string]> = [
     [{}, 'db:roles refused: ADMIN_DATABASE_URL is missing.\n'],
     [{ ...ALL_GOOD, APP_DATABASE_URL: '' }, 'db:roles refused: APP_DATABASE_URL is missing.\n'],
     [{ ...ALL_GOOD, DATABASE_URL: `postgres://ztai_owner:${MARKER}@[bad/z` }, "db:roles refused: DATABASE_URL can't be read as a URL.\n"],
     [{ ...ALL_GOOD, ADMIN_DATABASE_URL: `postgres://postgres:${MARKER}@db.example.test/ztai` }, 'db:roles refused: ADMIN_DATABASE_URL must point at this machine (127.0.0.1 or localhost).\n'],
+    // The reviewer's case in R1-1: before the fix this reached the driver,
+    // which looked up a host named "base".
+    [{ ...ALL_GOOD, ADMIN_DATABASE_URL: ` ${good('postgres')}` }, `db:roles refused: ADMIN_DATABASE_URL has a character outside the rule ${PRINTABLE_RULE}: printable ASCII, no space.\n`],
   ];
   for (const [env, reason] of cases) {
     const result = runScript(ROLES_SCRIPT, env);
@@ -255,4 +357,11 @@ test('db:migrate with a URL it can\'t use refuses by name, and prints no value',
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, "db:migrate refused: DATABASE_URL can't be read as a URL.\n");
+});
+
+test('db:migrate with a leading space refuses by name, and never reaches the driver', () => {
+  const result = runScript(MIGRATE_SCRIPT, { DATABASE_URL: ` ${good('ztai_owner')}` });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, `db:migrate refused: DATABASE_URL has a character outside the rule ${PRINTABLE_RULE}: printable ASCII, no space.\n`);
 });

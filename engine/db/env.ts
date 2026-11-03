@@ -8,15 +8,23 @@
 // the URL holds a password.
 //
 // The host rule is here because the test harness creates and drops databases.
+//
+// One reader: the text is read here, once, and the driver gets the checked
+// parts (clientConfig), never the text. The driver's own reader
+// (pg-connection-string) and URL don't always agree: with a leading space URL
+// reads 127.0.0.1 and the driver a host named "base" (review R1-1 of #26).
+
+import type { ClientConfig } from 'pg';
 
 export class DbEnvError extends Error {
   override readonly name = 'DbEnvError';
 }
 
+// The checked parts of one URL. The text itself is not kept.
 export interface DbUrl {
   readonly variable: string;
-  // The URL as written, for connecting. Never printed.
-  readonly url: string;
+  readonly host: string;
+  readonly port: number;
   readonly user: string;
   readonly password: string;
   readonly database: string;
@@ -24,8 +32,12 @@ export interface DbUrl {
 
 export const ADMIN_USER = /^postgres$/;
 export const ROLE_NAME = /^ztai_[a-z0-9_]+$/;
+// Printable ASCII with no space: no tab, line break or control character
+// either. URL drops some of those and the driver doesn't.
+const PRINTABLE = /^[\x21-\x7E]+$/;
 const DATABASE_NAME = /^[a-z][a-z0-9_]*$/;
 const LOCAL_HOSTS = ['127.0.0.1', 'localhost'];
+const DEFAULT_PORT = 5432;
 
 function parse(variable: string, text: string): URL {
   try {
@@ -47,6 +59,9 @@ function decode(variable: string, part: string, text: string): string {
 export function readDbUrl(env: Readonly<Record<string, string | undefined>>, variable: string, userRule: RegExp): DbUrl {
   const text = env[variable];
   if (typeof text !== 'string' || text === '') throw new DbEnvError(`${variable} is missing.`);
+  if (!PRINTABLE.test(text)) {
+    throw new DbEnvError(`${variable} has a character outside the rule ${String(PRINTABLE)}: printable ASCII, no space.`);
+  }
 
   const url = parse(variable, text);
   if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
@@ -60,6 +75,10 @@ export function readDbUrl(env: Readonly<Record<string, string | undefined>>, var
   if (url.search !== '' || url.hash !== '') {
     throw new DbEnvError(`${variable} must have no query or fragment after the database name.`);
   }
+  // URL has already refused a port that isn't digits or is above 65535, and
+  // gives '' when there is none.
+  const port = url.port === '' ? DEFAULT_PORT : Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new DbEnvError(`${variable} has a port outside 1 to 65535.`);
   const user = decode(variable, 'user', url.username);
   if (!userRule.test(user)) throw new DbEnvError(`${variable} has a user name outside the rule ${String(userRule)}.`);
   const password = decode(variable, 'password', url.password);
@@ -67,7 +86,13 @@ export function readDbUrl(env: Readonly<Record<string, string | undefined>>, var
   const database = url.pathname.slice(1);
   if (!DATABASE_NAME.test(database)) throw new DbEnvError(`${variable} has a database name outside the rule ${String(DATABASE_NAME)}.`);
 
-  return Object.freeze({ variable, url: text, user, password, database });
+  return Object.freeze({ variable, host: url.hostname, port, user, password, database });
+}
+
+// What pg gets, for every connection the scripts and the test harness make:
+// the checked parts and nothing else, so pg has no text to read its own way.
+export function clientConfig(db: DbUrl): ClientConfig {
+  return Object.freeze({ host: db.host, port: db.port, user: db.user, password: db.password, database: db.database });
 }
 
 // Text about a failure, safe to print: each password is taken out, as written

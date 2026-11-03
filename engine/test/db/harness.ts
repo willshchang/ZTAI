@@ -13,9 +13,11 @@ import { join } from 'node:path';
 
 import pg from 'pg';
 
-import { ADMIN_USER, readDbUrl } from '../../db/env.ts';
+import { ADMIN_USER, clientConfig, readDbUrl } from '../../db/env.ts';
 
 const ADMIN = readDbUrl(process.env, 'ADMIN_DATABASE_URL', ADMIN_USER);
+// Every user a test connects as: the superuser, or a role of the tests' own.
+const TEST_USER = /^(?:postgres|ztai_[a-z0-9_]+)$/;
 
 const ROLES_SCRIPT = join(import.meta.dirname, '..', '..', 'db', 'roles.ts');
 export const MIGRATE_SCRIPT = join(import.meta.dirname, '..', '..', 'db', 'migrate.ts');
@@ -27,23 +29,20 @@ function suffix(): string {
 // For a test that checks a script's output doesn't hold it. Never printed.
 export const ADMIN_PASSWORD = ADMIN.password;
 
+// A URL on the superuser's host and port, built from the checked parts.
+function urlOf(user: string, password: string, database: string): string {
+  return `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${ADMIN.host}:${ADMIN.port}/${database}`;
+}
+
 // The admin URL, pointed at another database.
 export function adminUrl(database: string): string {
-  const url = new URL(ADMIN.url);
-  url.pathname = `/${database}`;
-  return url.href;
+  return urlOf(ADMIN.user, ADMIN.password, database);
 }
 
-function roleUrl(role: string, password: string, database: string): string {
-  const url = new URL(ADMIN.url);
-  url.username = role;
-  url.password = encodeURIComponent(password);
-  url.pathname = `/${database}`;
-  return url.href;
-}
-
-export async function withClient<T>(connectionString: string, use: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ connectionString });
+// The URL goes through the same reader and the same client config as the
+// scripts, so pg never gets the text.
+export async function withClient<T>(url: string, use: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client(clientConfig(readDbUrl({ TEST_URL: url }, 'TEST_URL', TEST_USER)));
   await client.connect();
   try {
     return await use(client);
@@ -86,11 +85,11 @@ export async function newDatabase(appPassword = suffix()): Promise<TestDatabase>
   const owner = `ztai_test_owner_${tag}`;
   const app = `ztai_test_app_${tag}`;
   const ownerPassword = suffix();
-  await withClient(ADMIN.url, (client) => client.query(`CREATE DATABASE ${name}`));
+  await withClient(adminUrl(ADMIN.database), (client) => client.query(`CREATE DATABASE ${name}`));
   const urls = {
     adminUrl: adminUrl(name),
-    ownerUrl: roleUrl(owner, ownerPassword, name),
-    appUrl: roleUrl(app, appPassword, name),
+    ownerUrl: urlOf(owner, ownerPassword, name),
+    appUrl: urlOf(app, appPassword, name),
   };
   return Object.freeze({
     name,
@@ -101,7 +100,7 @@ export async function newDatabase(appPassword = suffix()): Promise<TestDatabase>
     ...urls,
     env: Object.freeze({ ADMIN_DATABASE_URL: urls.adminUrl, DATABASE_URL: urls.ownerUrl, APP_DATABASE_URL: urls.appUrl }),
     async drop() {
-      await withClient(ADMIN.url, async (client) => {
+      await withClient(adminUrl(ADMIN.database), async (client) => {
         await client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
         await client.query(`DROP ROLE IF EXISTS ${owner}`);
         await client.query(`DROP ROLE IF EXISTS ${app}`);

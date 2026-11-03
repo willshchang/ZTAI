@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 import { runner } from 'node-pg-migrate';
 
-import { DbEnvError, ROLE_NAME, describeError, hideSecrets, readDbUrl } from './env.ts';
+import { DbEnvError, ROLE_NAME, clientConfig, describeError, hideSecrets, readDbUrl } from './env.ts';
 import type { DbUrl } from './env.ts';
 
 const MIGRATIONS = join(import.meta.dirname, '..', 'migrations');
@@ -30,7 +30,9 @@ export async function runMigrations(
 ): Promise<readonly string[]> {
   const say = (line: string) => print(hideSecrets(line, [owner.password]));
   const ran = await runner({
-    databaseUrl: owner.url,
+    // A client config, not a URL: runner() takes either (9.0.0,
+    // dist/bundle/index.d.ts), and a URL would be read again by the driver.
+    databaseUrl: clientConfig(owner),
     dir,
     direction: 'up',
     count: Number.POSITIVE_INFINITY,

@@ -19,7 +19,7 @@
 
 import pg from 'pg';
 
-import { ADMIN_USER, DbEnvError, ROLE_NAME, describeError, readDbUrl } from './env.ts';
+import { ADMIN_USER, DbEnvError, ROLE_NAME, clientConfig, describeError, readDbUrl } from './env.ts';
 import type { DbUrl } from './env.ts';
 
 interface RolesConfig {
@@ -51,7 +51,7 @@ async function setRole(client: pg.Client, role: DbUrl): Promise<void> {
 }
 
 export async function applyRoles(config: RolesConfig): Promise<void> {
-  const client = new pg.Client({ connectionString: config.admin.url });
+  const client = new pg.Client(clientConfig(config.admin));
   await client.connect();
   try {
     // The CREATE ROLE docs: a password "might also be logged in ... the server
