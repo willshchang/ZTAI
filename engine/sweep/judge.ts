@@ -6,12 +6,15 @@
 // them into its working copy next to the engine.
 export const EXTRA_FILES: readonly string[] = [
   'eslint.config.mjs',
+  'compose.yaml',
+  'package.json',
   '.githooks/pre-commit',
   '.githooks/pre-push',
   '.githooks/git-hooks.test.mjs',
   '.github/workflows/ci.yml',
   '.github/scripts/changed-files.mjs',
   '.github/scripts/changed-files.test.mjs',
+  '.github/scripts/ci-database.test.mjs',
   '.claude/hooks/protect-paths.mjs',
   '.claude/hooks/protect-paths.test.mjs',
   '.claude/hooks/verifier-commands.mjs',
@@ -32,12 +35,17 @@ export const EXTRA_FILES: readonly string[] = [
 ];
 
 // Which tests a mutation is checked against: the engine's, the git hooks'
-// together with the CI check on changed files (.githooks/ and .github/), or
-// the Claude Code hooks' (.claude/).
-export type Suite = 'engine' | 'hooks' | 'claude-hooks';
+// together with the CI checks (.githooks/ and .github/), the Claude Code hooks'
+// (.claude/), or the database tests (engine/db/), which need a running
+// database: without one the baseline fails and nothing is swept.
+export type Suite = 'engine' | 'hooks' | 'claude-hooks' | 'db';
 
 // The test files of each suite that is not the engine.
-const GIT_HOOK_TESTS = ['.githooks/git-hooks.test.mjs', '.github/scripts/changed-files.test.mjs'];
+const GIT_HOOK_TESTS = [
+  '.githooks/git-hooks.test.mjs',
+  '.github/scripts/changed-files.test.mjs',
+  '.github/scripts/ci-database.test.mjs',
+];
 const CLAUDE_HOOK_TESTS = [
   '.claude/hooks/protect-paths.test.mjs',
   '.claude/hooks/verifier-commands.test.mjs',
@@ -50,6 +58,7 @@ const CLAUDE_HOOK_TESTS = [
 export function suiteOf(file: string): Suite {
   if (file.startsWith('.githooks/') || file.startsWith('.github/')) return 'hooks';
   if (file.startsWith('.claude/')) return 'claude-hooks';
+  if (file.startsWith('engine/db/')) return 'db';
   return 'engine';
 }
 
@@ -66,13 +75,16 @@ export function isSweepable(file: string): boolean {
 // https://nodejs.org/api/test.html#test-reporters
 export function testArgs(suite: Suite): string[] {
   const files =
-    suite === 'engine' ? ['test/**/*.test.ts'] : suite === 'hooks' ? GIT_HOOK_TESTS : CLAUDE_HOOK_TESTS;
+    suite === 'engine' ? ['test/unit/**/*.test.ts', 'test/smoke.test.ts']
+    : suite === 'db' ? ['test/db/**/*.test.ts', 'test/unit/db/**/*.test.ts']
+    : suite === 'hooks' ? GIT_HOOK_TESTS
+    : CLAUDE_HOOK_TESTS;
   return ['--test', '--test-reporter=spec', ...files];
 }
 
 // The folder a suite runs in, relative to the working copy.
 export function suiteFolder(suite: Suite): string {
-  return suite === 'engine' ? 'engine' : '.';
+  return suite === 'engine' || suite === 'db' ? 'engine' : '.';
 }
 
 // A test run is stopped after this long. A mutation can turn a loop into

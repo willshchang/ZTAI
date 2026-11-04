@@ -2,13 +2,15 @@
 #
 # Three jobs:
 # 1. check:   install from the lock file, type check, lint, the workspace
-#             tests, and the hook tests (the same scripts as on the laptop)
+#             tests, the hook tests (the same scripts as on the laptop), and
+#             the database tests against a service container
 # 2. secrets: gitleaks over the full git history
 # 3. changes: on a pull request, the files it changes. A lock file changed
-#             with no package.json change fails the job. A guard file changed
-#             (.claude/, .githooks/, .github/, package.json, eslint.config.mjs,
-#             .gitignore) is listed, and the job stays green (threat model
-#             rows B11 and B12)
+#             with no package.json change fails the job, and so does a merged
+#             migration changed. A guard file changed (.claude/, .githooks/,
+#             .github/, engine/migrations/, package.json, eslint.config.mjs,
+#             .gitignore, compose.yaml) is listed, and the job stays green for
+#             that (threat model rows B11, B12 and B15)
 #
 # Supply chain rules (threat model row B5):
 # - actions are pinned to a commit SHA, with the version in a comment
@@ -43,6 +45,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    # The database lives for this job, on this runner, and holds test data, so
+    # its passwords are throwaway values written here and never GitHub secrets.
+    # Letters and underscores only: gitleaks' generic rule passes those.
+    # .github/scripts/ci-database.test.mjs holds them to that shape.
+    # The image is the same line as in compose.yaml, raised by hand together.
+    # https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers
+    services:
+      postgres:
+        image: postgres:18.6@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81
+        env:
+          POSTGRES_PASSWORD: ci_only_throwaway
+          POSTGRES_DB: ztai
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ztai"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ADMIN_DATABASE_URL: postgres://postgres:ci_only_throwaway@127.0.0.1:5432/ztai
+      DATABASE_URL: postgres://ztai_owner:ci_only_owner_throwaway@127.0.0.1:5432/ztai
+      APP_DATABASE_URL: postgres://ztai_app:ci_only_app_throwaway@127.0.0.1:5432/ztai
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +96,15 @@ jobs:
 
       - name: Workspace tests
         run: npm test
+
+      - name: Create the database roles
+        run: npm run db:roles
+
+      - name: Run the migrations
+        run: npm run db:migrate
+
+      - name: Database tests
+        run: npm run test:db
 
       # ZTAI_REQUIRE_SHELLS: the tests that run shell lines in a real shell
       # (the verifier's rewrite, and the changes job's step) fail, not skip,

@@ -10,8 +10,9 @@ One short file per big decision, in Michael Nygard's format: Title, Status, Cont
 | [0001](0001-repo-layout.md) | One repo, `engine/` and `apps/req/` | Accepted |
 | [0002](0002-postgres.md) | Postgres for the database | Accepted |
 | [0003](0003-policy-in-plain-typescript.md) | Policy in plain TypeScript | Accepted |
-| [0004](0004-migration-tool.md) | node-pg-migrate for migrations, forward only | Accepted |
+| [0004](0004-migration-tool.md) | node-pg-migrate for migrations, forward only | Superseded in part by 0009 |
 | [0005](0005-database-access.md) | Database access: `pg`, two roles, rules held by the database | Accepted |
 | [0006](0006-canonical-json-fingerprint-and-chain-hash.md) | Canonical JSON, the fingerprint and the chain hash | Accepted |
 | [0007](0007-friction-reports.md) | Friction reports | Accepted |
 | [0008](0008-enforcement-where-the-action-executes.md) | Enforcement sits where the action executes | Accepted |
+| [0009](0009-plain-sql-migrations.md) | Plain `.sql` migrations, run through `runner()` | Accepted |

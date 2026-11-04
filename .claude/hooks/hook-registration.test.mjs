@@ -140,6 +140,31 @@ test('the skill shell check fails when the setting is missing or not true', () =
   }
 });
 
+// A merged migration never changes, so Will sees every migration edit Claude
+// makes (ADR 0004, threat model row B15). The rule covers Claude's file tools,
+// and the CI check on changed files stands behind it. This shows the rule is
+// there and exact; the live check in the plan shows that it asks.
+// https://code.claude.com/docs/en/permissions#read-and-edit
+const MIGRATION_RULE = 'Edit(/engine/migrations/**)';
+
+function assertMigrationsAsk(permissions) {
+  assert.ok(permissions?.ask?.includes(MIGRATION_RULE), `${MIGRATION_RULE} should be in the ask list`);
+  // A matching allow rule stays below ask, but it says something else was meant.
+  assert.equal(permissions?.allow?.includes(MIGRATION_RULE), false, `${MIGRATION_RULE} should not be in the allow list`);
+}
+
+test('settings.json asks before an edit under engine/migrations', () => {
+  assertMigrationsAsk(JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions);
+});
+
+test('the migrations check fails when the rule is missing, narrowed or also allowed', () => {
+  assertMigrationsAsk({ ask: [MIGRATION_RULE], allow: [] });
+  for (const permissions of [undefined, {}, { ask: [] }, { ask: ['Edit(/engine/migrations/*.sql)'], allow: [] }, { ask: ['Edit(engine/migrations/**)'], allow: [] }]) {
+    assert.throws(() => assertMigrationsAsk(permissions), /should be in the ask list/, JSON.stringify(permissions));
+  }
+  assert.throws(() => assertMigrationsAsk({ ask: [MIGRATION_RULE], allow: [MIGRATION_RULE] }), /should not be in the allow list/);
+});
+
 test('verifier.md registers verifier-commands on Bash and PowerShell', () => {
   const hooks = hooksBlock(frontmatterLines(readFileSync(VERIFIER, 'utf8')));
   assertRegistered(hooks, 'Bash|PowerShell', 'verifier-commands.mjs', '.claude/agents/verifier.md');

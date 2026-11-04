@@ -44,7 +44,8 @@
       "Edit(/package.json)",
       "Edit(/.githooks/**)",
       "Edit(/.github/**)",
-      "Edit(/.claude/**)"
+      "Edit(/.claude/**)",
+      "Edit(/engine/migrations/**)"
     ],
     "allow": [
       "Bash(node --test .claude/hooks/protect-paths.test.mjs)",

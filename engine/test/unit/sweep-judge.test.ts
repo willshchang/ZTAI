@@ -44,12 +44,14 @@ function output(failed: number, names: readonly string[] = []): string {
 }
 
 test('the reporter is named, for every suite', () => {
-  assert.deepEqual(testArgs('engine'), ['--test', '--test-reporter=spec', 'test/**/*.test.ts']);
+  assert.deepEqual(testArgs('engine'), ['--test', '--test-reporter=spec', 'test/unit/**/*.test.ts', 'test/smoke.test.ts']);
+  assert.deepEqual(testArgs('db'), ['--test', '--test-reporter=spec', 'test/db/**/*.test.ts', 'test/unit/db/**/*.test.ts']);
   assert.deepEqual(testArgs('hooks'), [
     '--test',
     '--test-reporter=spec',
     '.githooks/git-hooks.test.mjs',
     '.github/scripts/changed-files.test.mjs',
+    '.github/scripts/ci-database.test.mjs',
   ]);
   assert.deepEqual(testArgs('claude-hooks'), [
     '--test',
@@ -61,12 +63,16 @@ test('the reporter is named, for every suite', () => {
     '.claude/hooks/project-skills.test.mjs',
   ]);
   assert.equal(suiteFolder('engine'), 'engine');
+  assert.equal(suiteFolder('db'), 'engine');
   assert.equal(suiteFolder('hooks'), '.');
   assert.equal(suiteFolder('claude-hooks'), '.');
 });
 
 test('a file is checked by the suite that covers it', () => {
   assert.equal(suiteOf('engine/src/policy/base.ts'), 'engine');
+  assert.equal(suiteOf('engine/db/roles.ts'), 'db');
+  assert.equal(suiteOf('engine/test/db/harness.ts'), 'engine');
+  assert.equal(suiteOf('compose.yaml'), 'engine');
   assert.equal(suiteOf('eslint.config.mjs'), 'engine');
   assert.equal(suiteOf('.githooks/pre-commit'), 'hooks');
   // The CI check on changed files is tested with the git hooks.
@@ -289,7 +295,6 @@ test('an entry may only touch the engine or a named extra file', () => {
   assert.ok(EXTRA_FILES.includes('eslint.config.mjs'));
   assert.ok(EXTRA_FILES.includes('.githooks/pre-commit'));
   for (const file of [
-    'package.json',
     'package-lock.json',
     '.github/dependabot.yml',
     '.github/scripts/other.mjs',

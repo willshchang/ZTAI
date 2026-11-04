@@ -16,14 +16,16 @@ From the repo root:
 - `node --test .claude/hooks/protect-paths.test.mjs`: checks for the path hook
 - `node --test .claude/hooks/verifier-commands.test.mjs`: checks for the verifier's command hook
 - `node --test .claude/hooks/hook-registration.test.mjs`: checks that both hooks are still registered (in `.claude/settings.json` and the verifier's frontmatter), and that `disableSkillShellExecution` is `true` in `.claude/settings.json`
-- `npm run test:hooks`: the three hook tests above, plus four more files. CI runs this as one step
+- `npm run test:hooks`: the three hook tests above, plus five more files. CI runs this as one step
   - `.claude/hooks/session-root-guard.test.mjs`: the user-level guard that refuses a session opened below the repo root
   - `.claude/hooks/project-skills.test.mjs`: the project skills (only the four listed, frontmatter `name` and `description` only, no shell lines that run at load, `SKILL.md` alone in each skill folder, no skills or command files elsewhere in the repo)
   - `.githooks/git-hooks.test.mjs`: the git hooks (pre-push refuses a push to `main`; pre-commit refuses a commit on `main` and scans for secrets)
   - `.github/scripts/changed-files.test.mjs`: the CI check on the files a PR changes
+  - `.github/scripts/ci-database.test.mjs`: the database in CI's `check` job
   - Some cases run on one system only and are reported as skipped on the other: on Windows 1 (file permissions), on Linux 6 (Windows path forms). CI is Linux, so the Windows path forms are proven only by running this on Windows
-- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests
-- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Three suites: the engine, the git hooks together with the CI check on changed files (`.githooks/` and `.github/`), and the Claude Code hooks (`.claude/`). About 55 minutes on this machine before Workshop (#18), plus about 10 for its 35 entries (the Claude Code hook entries take 15 to 19 seconds each, and there are 156 of them; the full list was last run whole in #14). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
+- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`: install from the lock file, type check, lint, and the workspace tests. `npm test` needs no database
+- `npm run db:roles`, `npm run db:migrate`, `npm run test:db`: create the two database roles, run the migrations, and run the database tests. They need the database running (`docker compose up -d`, Will's step) and `.env`. `test:db` fails, not skips, with no URL. Setup is in the README, "Local database"
+- `npm run sweep`: the mutation sweep. It breaks one safety control at a time in a copy under `.sweep/` (gitignored) and checks that a test fails. Four suites: the engine, the git hooks together with the CI checks (`.githooks/` and `.github/`), the Claude Code hooks (`.claude/`), and the database (`engine/db/`). The `db` suite needs the database running: without it the baseline fails and nothing is swept, so a full run needs it too. About 75 minutes on this machine for all 608 entries, last run whole in M1-5 (#26) review round 1 (the Claude Code hook entries take 15 to 19 seconds each, and there are 158 of them, about 49 minutes of the total). It needs a clean working tree and prints the commit it swept and a time per entry; an entry that takes more than 3 times the baseline run is marked SLOW (reported, not a failure, and usually a catch for the wrong reason). Add ids to run a few (`-- X1 X2`) or `-- --markdown` for a PR table. One sweep at a time per repo. Not part of CI
 
 ## Verifying your work
 - Run every command above that exists before saying a task is done, and paste the output.
@@ -46,8 +48,10 @@ From the repo root:
 - End every plan and every handoff with an Items section: each issue found, in the registry's fields, with a suggested grade and when (`docs/reviews/README.md`, section 4).
 
 ## Never
-- Change a guard file (`.claude/`, `.githooks/`, `.github/`, `package.json`) with anything but the Edit tool, or the Write tool for a new file. The ask rules cover Claude's file tools only (the permissions docs: "`Edit` rules apply to all built-in tools that edit files"), so a shell command or a script that writes one of these files skips Will's prompt.
+- Change a guard file (`.claude/`, `.githooks/`, `.github/`, `engine/migrations/`, `package.json`) with anything but the Edit tool, or the Write tool for a new file. The ask rules cover Claude's file tools only (the permissions docs: "`Edit` rules apply to all built-in tools that edit files"), so a shell command or a script that writes one of these files skips Will's prompt. `engine/package.json` has no ask rule, and it follows the same rule.
 - Read or edit `.env`, `.env.*` or key files (`*.pem`, `*.key`, `*.pfx`, `*.p12`). Ask Will for a safe view instead (names only, values redacted).
+- Run a command that prints `.env`'s values: `docker compose config`, `docker inspect`, `docker exec ... env`. Run gitleaks without `--redact`: `gitleaks dir .` reads `.env`, and a value it flags would print into this session. This is an instruction, not a control (threat row B3, Item #26 P-37).
+- Change a migration that is on `main`. A mistake is fixed by a new migration (ADR 0004). The CI check fails on it.
 - Edit lock files by hand (they change through `npm`), or anything inside `.git/`.
 - Push to `main`, force push, merge a PR, skip git hooks with `--no-verify`, or change `core.hooksPath`.
 - Commit secrets, keys, tokens or webhook URLs.
@@ -61,7 +65,7 @@ Open Claude Code at the repo root, never in a subfolder such as `engine/`. If yo
 
 Two things stand behind that rule since M1-4 follow-up (#14). Neither replaces it.
 - **On Will's machine,** his user settings refuse a session opened below the root of a repo that has its own `.claude/settings.json`, and deny reads and edits of env and key files in every folder. The script and the lines to paste live here (`.claude/hooks/session-root-guard.mjs`, `.claude/user-settings.snippet.json`); what runs is a copy in `~/.claude/hooks/`. Install, check and undo: `docs/user-level-guard.md`. Another machine has none of it.
-- **In CI,** the `changes` job runs on every PR. A lock file changed with no `package.json` change in its own folder or below it fails the job. Every guard file the PR touches is listed, in a warning per file and in the job summary, and the job stays green: the list says which files to read, not how they were changed. The CI list is wider than the list under "Never": `.claude/` at any depth, every `package.json`, and also `eslint.config.mjs` and `.gitignore`, which have no ask rule.
+- **In CI,** the `changes` job runs on every PR. A lock file changed with no `package.json` change in its own folder or below it fails the job, and so does a merged migration modified, deleted or renamed. Every guard file the PR touches is listed, in a warning per file and in the job summary, and the job stays green for that: the list says which files to read, not how they were changed. The CI list is wider than the list under "Never": `.claude/` at any depth, every `package.json`, and also `eslint.config.mjs`, `.gitignore` and `compose.yaml`, which have no ask rule.
 
 ## Review rules
 - Never review code this session wrote. Review runs in a fresh session or a read-only reviewer subagent that reports only.

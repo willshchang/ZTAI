@@ -5,11 +5,19 @@
   "description": "The ZTAI engine: policy, record, executor. Built from M1.",
   "type": "module",
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\"",
-    "sweep": "node sweep/sweep.ts",
+    "test": "node --test \"test/unit/**/*.test.ts\" test/smoke.test.ts",
+    "test:db": "node --env-file-if-exists=../.env --test --test-reporter=spec \"test/db/**/*.test.ts\"",
+    "db:roles": "node --env-file-if-exists=../.env db/roles.ts",
+    "db:migrate": "node --env-file-if-exists=../.env db/migrate.ts",
+    "sweep": "node --env-file-if-exists=../.env sweep/sweep.ts",
     "demo": "node demo/main.ts"
   },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
   "devDependencies": {
-    "fast-check": "^4.10.2"
+    "@types/pg": "^8.23.1",
+    "fast-check": "^4.10.2",
+    "node-pg-migrate": "^9.0.0"
   }
 }

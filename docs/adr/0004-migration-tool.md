@@ -1,6 +1,6 @@
 # 0004. node-pg-migrate for migrations, forward only
 
-**Status:** Accepted  
+**Status:** Superseded in part by [0009](0009-plain-sql-migrations.md) (the file format, and how the tool is called)  
 **Date:** October 4, 2026  
 **Source:** ADR 0002, proposal B9, the M1 plan
 

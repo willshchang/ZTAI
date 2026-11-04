@@ -5,11 +5,17 @@
 //    changed package.json in its own folder or below it. Without one the job
 //    fails: a lock file changes through the package manager, together with
 //    its package.json, and never by hand.
-// 2. Guard files. A change under .claude/ (at any depth), .githooks/ or
-//    .github/, or to a package.json, an eslint.config.mjs or a .gitignore,
-//    is listed: one warning per file and a
-//    table in the job summary. The job stays green. The list tells the owner
-//    which files to read before merging. It cannot tell how they were changed.
+// 2. Merged migrations (threat model row B15). A file under engine/migrations/
+//    that is changed, deleted or renamed fails the job and is named: a file on
+//    the merge base is on main, and a merged migration never changes (ADR 0004).
+//    A file only added passes, and so does one added and then changed on the
+//    same branch, which shows as added.
+// 3. Guard files. A change under .claude/ (at any depth), .githooks/,
+//    .github/ or engine/migrations/, or to a package.json, an
+//    eslint.config.mjs, a .gitignore or a compose.yaml, is listed: one warning
+//    per file and a table in the job summary. The job stays green for this. The
+//    list tells the owner which files to read before merging. It cannot tell
+//    how they were changed.
 //
 // Default deny: a commit id that is not 40 hex characters, a git error, a
 // status this file does not know, or a path with a control character fails
@@ -116,20 +122,37 @@ export function lockProblems(changes) {
     .filter((change) => !manifests.some((manifest) => manifest.startsWith(folderOf(change.file))));
 }
 
+// The folder of migrations, from the repo root only. Case is ignored, as for
+// lock files.
+export function isMigration(file) {
+  const [first, second, ...rest] = segmentsOf(file.toLowerCase());
+  return first === 'engine' && second === 'migrations' && rest.length > 0;
+}
+
+// A migration that was anything but added. The diff has no renames, so a
+// rename is a delete, and the delete is here.
+export function migrationProblems(changes) {
+  return changes.filter((change) => isMigration(change.file) && change.status !== 'A');
+}
+
 // Files that are guard files by their name, at any depth. A workspace's
 // package.json decides what npm test runs. eslint.config.mjs holds the lint
 // rules that keep policy pure and the type policies behind the base rules.
 // A .gitignore decides which files stay out of a commit, env and key files
 // among them, and one in a subfolder can turn a rule of the root's around.
-const GUARD_NAMES = [MANIFEST, 'eslint.config.mjs', '.gitignore'];
+// compose.yaml decides which addresses the local database answers on.
+const COMPOSE_FILE = 'compose.yaml';
+const GUARD_NAMES = [MANIFEST, 'eslint.config.mjs', '.gitignore', COMPOSE_FILE];
 
 // The guard paths of CLAUDE.md, a little wider: .claude at any depth (a
-// nested settings file can switch a user-level hook off), and the names
-// above. Case is ignored, as for lock files.
+// nested settings file can switch a user-level hook off), the migrations
+// (a shell write skips their ask rule), and the names above. Case is ignored,
+// as for lock files.
 export function isGuardFile(file) {
   const segments = segmentsOf(file.toLowerCase());
   if (segments.includes('.claude')) return true;
   if (segments[0] === '.githooks' || segments[0] === '.github') return true;
+  if (isMigration(file)) return true;
   return GUARD_NAMES.includes(segments[segments.length - 1]);
 }
 
@@ -171,11 +194,17 @@ export function report(changes) {
   const locks = changes.filter((change) => isLockFile(change.file));
   const unmatched = lockProblems(changes);
   const guards = changes.filter((change) => isGuardFile(change.file));
+  const migrations = changes.filter((change) => isMigration(change.file));
+  const merged = migrationProblems(changes);
 
   const lines = [];
   for (const { status, file } of unmatched) {
     const message = `${file} was ${STATUS_WORDS.get(status)}, and no package.json in its folder or below it changed in this pull request. A lock file changes through the package manager, together with its package.json (threat model rows B4 and B12).`;
     lines.push(`::error file=${escapeProperty(file)},title=Lock file changed with no package.json change::${escapeData(message)}`);
+  }
+  for (const { status, file } of merged) {
+    const message = `${file} was ${STATUS_WORDS.get(status)}, and it is on main. A merged migration never changes: a mistake is fixed by a new migration (ADR 0004, threat model row B15). A rename shows as a delete and an add.`;
+    lines.push(`::error file=${escapeProperty(file)},title=Merged migration changed::${escapeData(message)}`);
   }
   if (guards.length > 0) {
     // First one line that names them all: GitHub shows a limited number of
@@ -189,7 +218,7 @@ export function report(changes) {
     }
   }
   lines.push(
-    `Changed files check: ${countOf(changes.length, 'changed file', 'changed files')}, ${countOf(unmatched.length, 'lock file', 'lock files')} with no package.json change, ${countOf(guards.length, 'guard file', 'guard files')}.`,
+    `Changed files check: ${countOf(changes.length, 'changed file', 'changed files')}, ${countOf(unmatched.length, 'lock file', 'lock files')} with no package.json change, ${merged.length > 0 ? `${countOf(merged.length, 'merged migration', 'merged migrations')} changed, ` : ''}${countOf(guards.length, 'guard file', 'guard files')}.`,
   );
 
   const row = (file, text) => `| <code>${escapeForSummary(file)}</code> | ${text} |`;
@@ -215,6 +244,23 @@ export function report(changes) {
           ),
         ]),
     '',
+    '### Migrations',
+    '',
+    ...(migrations.length === 0
+      ? ['No migration changed.']
+      : [
+          '| File | Result |',
+          '|---|---|',
+          ...migrations.map(({ status, file }) =>
+            row(
+              file,
+              status === 'A'
+                ? 'added. Read it before merging: it can\'t change once merged'
+                : `**${STATUS_WORDS.get(status)}, and it is on main. The job fails.**`,
+            ),
+          ),
+        ]),
+    '',
     `### Guard files: ${guards.length}`,
     '',
     ...(guards.length === 0
@@ -229,7 +275,7 @@ export function report(changes) {
     '',
   ].join('\n');
 
-  return { lines, summary, failed: unmatched.length > 0 };
+  return { lines, summary, failed: unmatched.length > 0 || merged.length > 0 };
 }
 
 // The files that differ between the merge base of the two commits and the
