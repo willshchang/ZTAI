@@ -36,7 +36,8 @@ export const EXTRA_FILES: readonly string[] = [
 
 // Which tests a mutation is checked against: the engine's, the git hooks'
 // together with the CI checks (.githooks/ and .github/), the Claude Code hooks'
-// (.claude/), or the database tests (engine/db/), which need a running
+// (.claude/), or the database tests (engine/db/, engine/migrations/, and the
+// engine's store and record with their unit tests), which need a running
 // database: without one the baseline fails and nothing is swept.
 export type Suite = 'engine' | 'hooks' | 'claude-hooks' | 'db';
 
@@ -54,11 +55,15 @@ const CLAUDE_HOOK_TESTS = [
   '.claude/hooks/project-skills.test.mjs',
 ];
 
+// The folders the database tests cover: the scripts, the migrations, and the
+// engine's store and record, whose controls only a real database shows.
+const DB_FOLDERS = ['engine/db/', 'engine/migrations/', 'engine/src/store/', 'engine/src/record/'];
+
 // The suite whose tests cover a file.
 export function suiteOf(file: string): Suite {
   if (file.startsWith('.githooks/') || file.startsWith('.github/')) return 'hooks';
   if (file.startsWith('.claude/')) return 'claude-hooks';
-  if (file.startsWith('engine/db/')) return 'db';
+  if (DB_FOLDERS.some((folder) => file.startsWith(folder))) return 'db';
   return 'engine';
 }
 
@@ -76,7 +81,7 @@ export function isSweepable(file: string): boolean {
 export function testArgs(suite: Suite): string[] {
   const files =
     suite === 'engine' ? ['test/unit/**/*.test.ts', 'test/smoke.test.ts']
-    : suite === 'db' ? ['test/db/**/*.test.ts', 'test/unit/db/**/*.test.ts']
+    : suite === 'db' ? ['test/db/**/*.test.ts', 'test/unit/db/**/*.test.ts', 'test/unit/store/**/*.test.ts', 'test/unit/record/**/*.test.ts']
     : suite === 'hooks' ? GIT_HOOK_TESTS
     : CLAUDE_HOOK_TESTS;
   return ['--test', '--test-reporter=spec', ...files];
