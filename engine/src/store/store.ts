@@ -20,9 +20,11 @@
 //   from the record's triggers, are logged as record.integrity (ADR 0011).
 //   No alert for either.
 // - An error from the caller's own code, not from a statement, goes back as it
-//   was, after the rollback.
+//   was, after the rollback, unless a statement had failed first: then the
+//   database's failure wins.
 // - A statement that failed fails the transaction, even when the caller's
 //   code caught it and went on.
+// - A statement that takes longer than the query timeout is an outage.
 // Every failure gets a reference id. A log line holds the reference id and
 // the code, never the error's message (a Postgres message can quote row
 // values) and never a setting.
@@ -69,6 +71,11 @@ export interface StoreOptions {
   // How long to wait for a connection. pg's default is 0, which means no
   // timeout, so a database that drops packets would hang a write.
   readonly connectionTimeoutMillis?: number;
+  // How long one statement may take before the store gives up on it (pg's
+  // query_timeout, which has no default). A backend that stops answering
+  // after connect would otherwise hold a write with no log and no alert
+  // (review R1-2 of #28). It counts as an outage.
+  readonly queryTimeoutMillis?: number;
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -108,6 +115,7 @@ export class TransactionEnded extends Error {
 }
 
 const DEFAULT_CONNECTION_TIMEOUT_MS = 5000;
+const DEFAULT_QUERY_TIMEOUT_MS = 10_000;
 const MAX_CLIENTS = 10;
 
 const SQLSTATE = /^[0-9A-Z]{5}$/;
@@ -187,6 +195,10 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60_000) {
     throw new StoreConfigError('connectionTimeoutMillis must be a whole number from 1 to 60000.');
   }
+  const queryTimeout = options.queryTimeoutMillis ?? DEFAULT_QUERY_TIMEOUT_MS;
+  if (!Number.isInteger(queryTimeout) || queryTimeout < 1 || queryTimeout > 600_000) {
+    throw new StoreConfigError('queryTimeoutMillis must be a whole number from 1 to 600000.');
+  }
   const names = pgVariables(options.env ?? process.env);
   if (names.length > 0) throw new StoreConfigError(pgVariablesReason(names));
   const connection = readParts(parts);
@@ -206,6 +218,7 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
     password: connection.password,
     database: connection.database,
     connectionTimeoutMillis: timeout,
+    query_timeout: queryTimeout,
     max: MAX_CLIENTS,
   }));
   // An idle client's connection can fail while it waits in the pool. With no
@@ -290,6 +303,10 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
           // The connection is gone; the server ends the transaction itself.
         }
         if (error instanceof DatabaseFailure) throw failure(error.failure, eventCode);
+        // A statement failed before the caller's code threw its own error:
+        // the database's failure wins, so an outage still alerts (review
+        // R1-3 of #28).
+        if (firstFailure !== undefined) throw failure(firstFailure.failure, eventCode);
         throw error;
       } finally {
         open = false;

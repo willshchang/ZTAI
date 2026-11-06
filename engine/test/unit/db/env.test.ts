@@ -375,6 +375,9 @@ test('an error that can\'t be read is refused, not converted', () => {
 function runScript(script: string, env: Record<string, string>): { status: number | null; output: string; stderr: string; stdout: string } {
   const base: Record<string, string | undefined> = { ...process.env };
   for (const name of ['ADMIN_DATABASE_URL', 'DATABASE_URL', 'APP_DATABASE_URL', 'NODE_TEST_CONTEXT']) delete base[name];
+  // No PG variable from this process reaches a child; a test that wants one
+  // sets it (review R1-10 of #28).
+  for (const name of Object.keys(base)) if (/^pg/i.test(name)) delete base[name];
   const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...base, ...env }, timeout: 30_000 });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: `${result.stdout}${result.stderr}` };
 }

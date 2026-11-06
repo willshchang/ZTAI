@@ -196,8 +196,27 @@ test('the database refuses a new row that doesn\'t link, each rule on its own (Z
     ['record_chain: request_id differs from the body', (row) => {
       row.requestId = 'req-9';
     }],
-    ['record_chain: request_id differs from the body', (row) => {
+    // A body missing a field is refused by the six-fields rule, before any
+    // field is compared.
+    ['record_chain: body fields are not the six', (row) => {
       row.body = row.body.replace('"request_id":null,', '');
+      rehash(row);
+    }],
+    // Review R1-1 of #28: bodies verifyChain refuses, refused at insert too.
+    ['record_chain: body fields are not the six', (row) => {
+      row.body = row.body.replace(/}$/, ',"zzz":true}');
+      rehash(row);
+    }],
+    ['record_chain: body repeats a key', (row) => {
+      row.body = row.body.replace('"tenant_id":"tenant-rules"', '"tenant_id":"tenant-rules","tenant_id":"tenant-rules"');
+      rehash(row);
+    }],
+    ['record_chain: payload is not a JSON object', (row) => {
+      row.body = row.body.replace('"payload":{"n":2}', '"payload":[2]');
+      rehash(row);
+    }],
+    ['record_chain: at is not an ISO time in UTC with milliseconds', (row) => {
+      row.body = row.body.replace('"at":"2026-11-05T12:00:00.000Z"', '"at":"2026-11-05"');
       rehash(row);
     }],
   ];
@@ -249,6 +268,8 @@ test('with the link check off, each column rule still holds', async () => {
     [2, `t.${'a'.repeat(63)}`, 'record_chain_event_type_check'],
     [3, `r${space}1`, 'record_chain_request_id_check'],
     [4, 'x'.repeat(65537), 'record_chain_body_check'],
+    // Under 65536 characters, over 65536 bytes: the cap is on bytes.
+    [4, String.fromCharCode(0xe9).repeat(33_000), 'record_chain_body_check'],
     [5, 'Z'.repeat(64), 'record_chain_prev_hash_check'],
     [6, 'abc', 'record_chain_hash_check'],
   ];

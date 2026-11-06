@@ -40,10 +40,11 @@ for (const statement of [
   });
 }
 
-// Every privilege the app's login, its group and PUBLIC hold in this
-// database, on tables, columns, functions, the public schema and the
-// database itself. A function with no list of its own has Postgres's default,
-// which gives PUBLIC EXECUTE, hence acldefault.
+// Every grant the app's login, its group and PUBLIC hold in this database: on
+// tables, columns, functions and schemas, in every schema but pg_catalog and
+// information_schema (review R1-9 of #28), and on the database itself. A
+// function or schema with no list of its own has Postgres's default, which
+// gives PUBLIC EXECUTE on a function, hence acldefault.
 // https://www.postgresql.org/docs/current/ddl-priv.html
 const PRIVILEGES = `
 WITH who AS (
@@ -51,22 +52,22 @@ WITH who AS (
   UNION ALL SELECT 0, 'PUBLIC'
 )
 SELECT kind, object, grantee, privilege FROM (
-  SELECT 'table' AS kind, c.relname::text AS object, w.name AS grantee, a.privilege_type AS privilege
+  SELECT 'table' AS kind, c.relnamespace::regnamespace || '.' || c.relname AS object, w.name AS grantee, a.privilege_type AS privilege
     FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN who w ON w.oid = a.grantee
-   WHERE c.relnamespace = 'public'::regnamespace
+   WHERE c.relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema')
   UNION ALL
-  SELECT 'column', c.relname || '.' || t.attname, w.name, a.privilege_type
+  SELECT 'column', c.relnamespace::regnamespace || '.' || c.relname || '.' || t.attname, w.name, a.privilege_type
     FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid
     CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN who w ON w.oid = a.grantee
-   WHERE c.relnamespace = 'public'::regnamespace AND t.attnum > 0 AND NOT t.attisdropped
+   WHERE c.relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') AND t.attnum > 0 AND NOT t.attisdropped
   UNION ALL
-  SELECT 'function', p.proname::text, w.name, a.privilege_type
+  SELECT 'function', p.pronamespace::regnamespace || '.' || p.proname, w.name, a.privilege_type
     FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a JOIN who w ON w.oid = a.grantee
-   WHERE p.pronamespace = 'public'::regnamespace
+   WHERE p.pronamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema')
   UNION ALL
   SELECT 'schema', n.nspname::text, w.name, a.privilege_type
     FROM pg_namespace n CROSS JOIN LATERAL aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a JOIN who w ON w.oid = a.grantee
-   WHERE n.nspname = 'public'
+   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
   UNION ALL
   SELECT 'database', 'this database', w.name, a.privilege_type
     FROM pg_database d CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a JOIN who w ON w.oid = a.grantee
@@ -78,10 +79,10 @@ test('the app holds exactly this in the database, and nothing more', async () =>
   const rows = await withClient(database.adminUrl, async (client) => (await client.query(PRIVILEGES, [database.app, APP_GROUP])).rows);
   const columns = ['body', 'event_type', 'hash', 'prev_hash', 'request_id', 'seq', 'tenant_id'];
   assert.deepEqual(rows, [
-    ...columns.map((column) => ({ kind: 'column', object: `record_chain.${column}`, grantee: APP_GROUP, privilege: 'INSERT' })),
+    ...columns.map((column) => ({ kind: 'column', object: `public.record_chain.${column}`, grantee: APP_GROUP, privilege: 'INSERT' })),
     { kind: 'database', object: 'this database', grantee: database.app, privilege: 'CONNECT' },
     { kind: 'schema', object: 'public', grantee: 'PUBLIC', privilege: 'USAGE' },
-    { kind: 'table', object: 'record_chain', grantee: APP_GROUP, privilege: 'SELECT' },
+    { kind: 'table', object: 'public.record_chain', grantee: APP_GROUP, privilege: 'SELECT' },
   ]);
 });
 

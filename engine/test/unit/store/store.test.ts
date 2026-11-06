@@ -141,6 +141,30 @@ test('the store needs a log, an outage watch and a sane timeout', () => {
       String(timeout),
     );
   }
+  for (const timeout of [0, -1, 1.5, 600_001]) {
+    assert.equal(
+      refusal(() => createStore(PARTS, { log, outage, env: NO_ENV, queryTimeoutMillis: timeout })),
+      'queryTimeoutMillis must be a whole number from 1 to 600000.',
+      String(timeout),
+    );
+  }
+});
+
+// Review R1-5 of #28: a log that throws changes nothing for the caller.
+test('a log that throws still gives StoreUnavailable and one alert', async () => {
+  const alerts: OutageAlert[] = [];
+  const throwing = () => {
+    throw new Error('log down');
+  };
+  const outage = createOutageWatch((alert) => alerts.push(alert), () => {});
+  const store = createStore({ ...PARTS, port: 1 }, { log: throwing, outage, env: NO_ENV });
+  try {
+    const error = await store.withTransaction(async () => {}).catch((caught: unknown) => caught);
+    assert.ok(error instanceof StoreUnavailable, 'should be StoreUnavailable');
+    assert.equal(alerts.length, 1);
+  } finally {
+    await store.end();
+  }
 });
 
 // What pg is handed (registry #26 R2-1, threat model row B16): pg.Pool is
@@ -163,12 +187,15 @@ test('pg gets the five parts, the timeout and the pool size, and nothing else', 
   try {
     const { log, outage } = recorded();
     const parts = { ...PARTS, variable: 'APP_DATABASE_URL', connectionString: `postgres://elsewhere.example.test/x`, ssl: false, options: '-c x=1' };
-    await createStore(parts, { log, outage, env: NO_ENV, connectionTimeoutMillis: 1234 }).end();
+    await createStore(parts, { log, outage, env: NO_ENV, connectionTimeoutMillis: 1234, queryTimeoutMillis: 5678 }).end();
+    await createStore(PARTS, { log, outage, env: NO_ENV }).end();
   } finally {
     Reflect.set(pg, 'Pool', real);
   }
   assert.deepEqual(handed, [
-    { host: '127.0.0.1', port: 5432, user: 'ztai_app', password: MARKER, database: 'ztai', connectionTimeoutMillis: 1234, max: 10 },
+    { host: '127.0.0.1', port: 5432, user: 'ztai_app', password: MARKER, database: 'ztai', connectionTimeoutMillis: 1234, query_timeout: 5678, max: 10 },
+    // The defaults: 5 s to connect, 10 s for a statement.
+    { host: '127.0.0.1', port: 5432, user: 'ztai_app', password: MARKER, database: 'ztai', connectionTimeoutMillis: 5000, query_timeout: 10_000, max: 10 },
   ]);
   assert.equal(Object.isFrozen(handed[0]), true);
 });

@@ -71,6 +71,9 @@ export async function withClient<T>(url: string, use: (client: pg.Client) => Pro
 export function runScript(script: string, env: Readonly<Record<string, string>>): SpawnSyncReturns<string> {
   const clean: Record<string, string | undefined> = { ...process.env };
   for (const name of ['ADMIN_DATABASE_URL', 'DATABASE_URL', 'APP_DATABASE_URL', 'NODE_TEST_CONTEXT']) delete clean[name];
+  // No PG variable from this process reaches a child: the scripts refuse to
+  // start with one, and a test that wants one sets it (review R1-10 of #28).
+  for (const name of Object.keys(clean)) if (/^pg/i.test(name)) delete clean[name];
   return spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...clean, ...env }, timeout: 30_000 });
 }
 
@@ -134,11 +137,16 @@ export interface TestStore {
 
 // The engine's store on a test URL, with a log and an outage watch that
 // record. Two stores can share one watch and one log through `shared`.
-export function testStore(url: string, shared?: Pick<TestStore, 'lines' | 'alerts' | 'outage'>): TestStore {
+export function testStore(url: string, shared?: Pick<TestStore, 'lines' | 'alerts' | 'outage'>, queryTimeoutMillis?: number): TestStore {
   const lines: LogLine[] = shared?.lines ?? [];
   const alerts: OutageAlert[] = shared?.alerts ?? [];
   const outage = shared?.outage ?? createOutageWatch((alert) => alerts.push(alert), (line) => lines.push(line));
-  const store = createStore(partsOf(url), { log: (line) => lines.push(line), outage, env: process.env });
+  const store = createStore(partsOf(url), {
+    log: (line) => lines.push(line),
+    outage,
+    env: process.env,
+    ...(queryTimeoutMillis === undefined ? {} : { queryTimeoutMillis }),
+  });
   return { store, lines, alerts, outage };
 }
 

@@ -67,6 +67,23 @@ BEGIN
   IF jsonb_typeof(b) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'record_chain: body is not a JSON object' USING ERRCODE = 'ZT001';
   END IF;
+  -- The body's own fields, the six of ADR 0011 and no other. Its exact
+  -- canonical spelling is verifyChain's to check (review R1-1 of #28).
+  IF ARRAY(SELECT k FROM jsonb_object_keys(b) k ORDER BY k)
+     IS DISTINCT FROM ARRAY['at', 'event_type', 'payload', 'request_id', 'seq', 'tenant_id'] THEN
+    RAISE EXCEPTION 'record_chain: body fields are not the six' USING ERRCODE = 'ZT001';
+  END IF;
+  -- jsonb keeps one of two keys with the same name, json keeps both.
+  IF (SELECT count(*) FROM json_object_keys(NEW.body::json)) <> (SELECT count(*) FROM jsonb_object_keys(b)) THEN
+    RAISE EXCEPTION 'record_chain: body repeats a key' USING ERRCODE = 'ZT001';
+  END IF;
+  IF jsonb_typeof(b -> 'payload') IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'record_chain: payload is not a JSON object' USING ERRCODE = 'ZT001';
+  END IF;
+  IF jsonb_typeof(b -> 'at') IS DISTINCT FROM 'string'
+     OR NOT (b ->> 'at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$' THEN
+    RAISE EXCEPTION 'record_chain: at is not an ISO time in UTC with milliseconds' USING ERRCODE = 'ZT001';
+  END IF;
   IF b -> 'tenant_id' IS DISTINCT FROM to_jsonb(NEW.tenant_id) THEN
     RAISE EXCEPTION 'record_chain: tenant_id differs from the body' USING ERRCODE = 'ZT001';
   END IF;

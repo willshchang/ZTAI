@@ -188,6 +188,70 @@ test('a check the table holds, through the store, is logged as store.refused (23
   }
 });
 
+// Review R1-7 of #28: the cap is on bytes, not characters.
+test('a body under the cap in characters but over it in bytes is refused by the table (23514)', async () => {
+  const text = String.fromCharCode(0xe9).repeat(33_000);
+  const body = bodyOf(readEvent({ ...event('tenant-bytes', 1), payload: { text } }), 1);
+  assert.ok(body.length < 65536 && Buffer.byteLength(body, 'utf8') > 65536, 'the case should be under in characters and over in bytes');
+  const { store, lines } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction((tx) =>
+      tx.query(
+        'INSERT INTO record_chain (tenant_id, seq, event_type, request_id, body, prev_hash, hash) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        ['tenant-bytes', 1, 'test.recorded', null, body, ZERO_HASH, chainHash(ZERO_HASH, body)],
+      ),
+    ));
+    assert.ok(error instanceof StoreRefused);
+    assert.deepEqual(lines, [{ event: 'store.refused', ref: error.ref, code: '23514' }]);
+  } finally {
+    await store.end();
+  }
+});
+
+// Review R1-2 of #28: a backend that stops answering after connect.
+test('a statement that runs past the query timeout is an outage: logged, one alert, and the write ends', async () => {
+  const { store, lines, alerts } = testStore(database.appUrl, undefined, 300);
+  try {
+    const started = Date.now();
+    const error = await failureOf(store.withTransaction((tx) => tx.query('SELECT pg_sleep(5)')));
+    assert.ok(error instanceof StoreUnavailable, 'should be StoreUnavailable');
+    assert.ok(Date.now() - started < 4000, 'the write should end at the timeout, not when the statement does');
+    assert.deepEqual(lines, [{ event: 'store.unavailable', ref: error.ref, code: 'none' }]);
+    assert.deepEqual(alerts, [{ alert: 'outage', component: 'database', ref: error.ref }]);
+  } finally {
+    await store.end();
+  }
+});
+
+// Review R1-3 of #28: a statement failed, then the work threw its own error.
+test('when a statement failed and the work then throws its own error, the database\'s failure wins', async () => {
+  const refused = testStore(database.appUrl);
+  try {
+    const error = await failureOf(refused.store.withTransaction(async (tx) => {
+      await tx.query('SELECT 1 / 0').catch(() => 'caught');
+      throw new Error('the caller\'s own error');
+    }));
+    assert.ok(error instanceof StoreRefused, 'should be StoreRefused');
+    assert.equal(error.code, '22012');
+  } finally {
+    await refused.store.end();
+  }
+  const dropped = testStore(database.appUrl);
+  try {
+    const error = await failureOf(dropped.store.withTransaction(async (tx) => {
+      const pid = ((await tx.query('SELECT pg_backend_pid() AS pid')).rows[0] as { pid: number }).pid;
+      await withClient(database.adminUrl, (client) => client.query('SELECT pg_terminate_backend($1)', [pid]));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await tx.query('SELECT 1').catch(() => 'caught');
+      throw new Error('the caller\'s own error');
+    }));
+    assert.ok(error instanceof StoreUnavailable, 'an outage should still be an outage');
+    assert.equal(dropped.alerts.length, 1, 'and it should alert');
+  } finally {
+    await dropped.store.end();
+  }
+});
+
 test('a database the store can\'t log in to is an outage: logged, one alert, whatever the code', async () => {
   const url = new URL(database.appUrl);
   url.password = 'wrong_password_throwaway';

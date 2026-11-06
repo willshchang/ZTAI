@@ -15,6 +15,7 @@ import {
   chainHash,
   lockKey,
   readEvent,
+  verifyChain,
 } from '../../../src/record/record.ts';
 import type { Queryable } from '../../../src/record/record.ts';
 
@@ -142,4 +143,31 @@ test('an event larger than the cap is refused before it is inserted', async () =
   const { tx, calls } = recordingTx([]);
   await assert.rejects(appendEvent(tx, { ...GOOD, payload: { text: 'x'.repeat(MAX_BODY_BYTES) } }), /larger than 65536 bytes/);
   assert.equal(calls.some((call) => call.text.startsWith('INSERT')), false);
+});
+
+// Review R1-7 of #28: the cap is on bytes, not characters.
+test('an event under the cap in characters but over it in bytes is refused', async () => {
+  const { tx, calls } = recordingTx([]);
+  const text = String.fromCharCode(0xe9).repeat(33_000);
+  assert.ok(text.length < MAX_BODY_BYTES && Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES);
+  await assert.rejects(appendEvent(tx, { ...GOOD, payload: { text } }), /larger than 65536 bytes/);
+  assert.equal(calls.some((call) => call.text.startsWith('INSERT')), false);
+});
+
+// Review R1-6 of #28.
+test('verifyChain refuses a tenant id outside the rule, before it reads anything', async () => {
+  const { tx, calls } = recordingTx([]);
+  await assert.rejects(verifyChain(tx, `a${String.fromCharCode(32)}b`), RecordInputError);
+  assert.equal(calls.length, 0);
+});
+
+test('verifyChain reports a row it can\'t read, at its place in the chain', async () => {
+  const body = bodyOf(readEvent(GOOD), 1);
+  const first = { tenant_id: 'tenant-a', seq: '1', event_type: 'test.recorded', request_id: null, body, prev_hash: ZERO_HASH, hash: chainHash(ZERO_HASH, body) };
+  const tx: Queryable = {
+    async query() {
+      return { rows: [first, { ...first, seq: 2 }] };
+    },
+  };
+  assert.deepEqual(await verifyChain(tx, 'tenant-a'), { ok: false, seq: 2, reason: 'unreadable' });
 });
