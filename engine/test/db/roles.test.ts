@@ -75,15 +75,24 @@ test('a run puts back a power the group was given by hand, and a SET option the 
     await client.query(`GRANT ${APP_GROUP} TO ${database.app} WITH SET TRUE`);
   });
   assert.equal(runRoles(database).status, 0);
+  // Every attribute, not only the one given by hand: the run puts back the
+  // whole list, and in a server where the group already exists this is the
+  // only run that writes it.
   const rows = await withClient(database.adminUrl, async (client) => ({
-    createdb: (await client.query('SELECT rolcreatedb FROM pg_roles WHERE rolname = $1', [APP_GROUP])).rows,
+    group: (await client.query(
+      'SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = $1',
+      [APP_GROUP],
+    )).rows,
     set: (await client.query(
       `SELECT m.set_option FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
        WHERE g.rolname = $1 AND u.rolname = $2`,
       [APP_GROUP, database.app],
     )).rows,
   }));
-  assert.deepEqual(rows, { createdb: [{ rolcreatedb: false }], set: [{ set_option: false }] });
+  assert.deepEqual(rows, {
+    group: [{ rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolbypassrls: false, rolreplication: false }],
+    set: [{ set_option: false }],
+  });
 });
 
 test('neither role is a superuser or holds any other power, and both can log in', async () => {

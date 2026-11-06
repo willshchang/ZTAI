@@ -66,7 +66,10 @@ test('a body that is not the canonical form of what it holds fails on body', () 
   const bodies = [
     (body: string) => body.replace('{"at"', '{ "at"'),
     (body: string) => body.replace('"seq":2', '"seq":2,"seq":2'),
-    (body: string) => body.replace('"tenant_id"', '"admin":true,"tenant_id"'),
+    // A field more, and a field less, each kept canonical (keys in order), so
+    // only the check of the six fields sees them.
+    (body: string) => body.replace(/}$/, ',"zzz":true}'),
+    (body: string) => body.replace('"request_id":"req-2",', ''),
     (body: string) => body.replace('"payload":{"n":2}', '"payload":[2]'),
     () => 'not json',
     () => '[1]',
