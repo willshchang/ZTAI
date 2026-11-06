@@ -5,7 +5,7 @@
 // role is shared: the group ztai_app_group, which the migrations grant to.
 // Its grants live in each database, it can't log in, a member never inherits
 // its attributes, and db:roles puts its attributes back on every run
-// (ADR 0010, registry #27 P-54).
+// (ADR 0010, registry #28 P-54).
 //
 // The URL is read when this file loads. With no URL every test file fails, so
 // npm run test:db fails and says why. It never skips (threat model row B13).

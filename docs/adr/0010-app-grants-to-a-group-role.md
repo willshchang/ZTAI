@@ -28,5 +28,5 @@ The migrations grant the app's rights to one group role, `ztai_app_group`, by th
 
 - Run `db:roles` before `db:migrate`. A migration that grants to the group fails, in its own transaction, if the group isn't there.
 - This is how it ships: at deploy, the app's identity joins the group, and the migrations don't change.
-- On one server the group is shared by every database: locally by the real `ztai` and every test database. Grants live inside each database, and a test login can connect only to its own, so a test's grants reach no other database. A mutated `db:roles` in the sweep can change the group's attributes until the next run puts them back (registry #27 P-54).
+- On one server the group is shared by every database: locally by the real `ztai` and every test database. Grants live inside each database, and a test login can connect only to its own, so a test's grants reach no other database. A mutated `db:roles` in the sweep can change the group's attributes until the next run puts them back (registry #28 P-54).
 - The membership options need Postgres 16 or later. A test fails below 16.

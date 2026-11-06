@@ -4640,7 +4640,7 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "host: url.host, port,",
     suite: "db",
   },
-  // M1-6 (#27): the decision record, its migrations and grants, the group
+  // M1-6 (#28): the decision record, its migrations and grants, the group
   // role, the PG rule, the store, the outage watch, and the migration order
   // rule in CI.
   {
@@ -5376,7 +5376,7 @@ export const MUTATIONS: readonly Mutation[] = [
     replace: "",
     suite: "hooks",
   },
-  // M1-6 (#27), after the verifier's run: the rules it found with no entry,
+  // M1-6 (#28), after the verifier's run: the rules it found with no entry,
   // and the fixes it led to.
   {
     id: "N93",

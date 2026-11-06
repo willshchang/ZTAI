@@ -22,7 +22,7 @@ Grants alone would let a bug in the engine store a row that doesn't link. `verif
 - The app may insert named columns only, so `created_at` is the database's. It isn't hashed.
 - EXECUTE on the two trigger functions is taken from PUBLIC. A trigger still fires for a role without it (the M1-6 spike).
 
-**ZTAI's own codes.** `ZT001` and `ZT002` are SQLSTATE codes of our own (PL/pgSQL takes a code of five digits or upper-case letters). The store logs a refusal with either code as `record.integrity`, and any other refusal as `store.refused`. No alert yet: a friction report picks it up in M1-11 (registry #27 P-57).
+**ZTAI's own codes.** `ZT001` and `ZT002` are SQLSTATE codes of our own (PL/pgSQL takes a code of five digits or upper-case letters). The store logs a refusal with either code as `record.integrity`, and any other refusal as `store.refused`. No alert yet: a friction report picks it up in M1-11 (registry #28 P-57).
 
 **The lock is in the engine.** `appendEvent` takes a transaction-level advisory lock for the tenant, `pg_advisory_xact_lock(1, key)`, with the key from the first 4 bytes of SHA-256 of the tenant id, before it reads the last row. That makes two writers both succeed, one after the other. The database refuses a fork whether or not the lock was taken: without it the second writer is refused (`23505`).
 

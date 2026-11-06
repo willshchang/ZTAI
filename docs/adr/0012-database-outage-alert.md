@@ -23,7 +23,7 @@ Not chosen: a file on disk for a later sender (disk in the failure path, one mor
 ## Consequences
 
 - No dependency, no secret and no network in a failure path.
-- Nobody is paged before M4 (registry #27 P-50).
-- The latch is per engine process, so several processes raise one each. A stopped engine raises nothing; Azure's docs point to metric alerts to detect missing data (registry #27 P-51).
+- Nobody is paged before M4 (registry #28 P-50).
+- The latch is per engine process, so several processes raise one each. A stopped engine raises nothing; Azure's docs point to metric alerts to detect missing data (registry #28 P-51).
 - The store needs a log and an outage watch to start, so a failure can't go unheard by default.
-- A bug in the engine that Postgres answers with a class 08 code, such as `08P01` for a wrong number of parameters, pages as an outage (registry #27 P-60; reasoned, not tested).
+- A bug in the engine that Postgres answers with a class 08 code, such as `08P01` for a wrong number of parameters, pages as an outage (registry #28 P-60; reasoned, not tested).

@@ -11,7 +11,7 @@
 //
 // An alert holds the component and the failure's reference id, never the
 // error's text. The latch is per process: two engine processes raise one each
-// (registry #27 P-51).
+// (registry #28 P-51).
 
 export type OutageComponent = 'database' | 'directory';
 
