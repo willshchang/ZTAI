@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
-import { appendEvent } from '../../src/record/record.ts';
-import { StoreRefused, StoreUnavailable } from '../../src/store/store.ts';
+import { ZERO_HASH, appendEvent, bodyOf, chainHash, readEvent } from '../../src/record/record.ts';
+import { StoreRefused, StoreUnavailable, TransactionEnded } from '../../src/store/store.ts';
 import { migratedDatabase, testStore, withClient } from './harness.ts';
 import type { TestDatabase } from './harness.ts';
 
@@ -141,6 +141,72 @@ test('an error the work throws itself comes back as it was, nothing is stored, a
     assert.equal(await count('tenant-mine'), 0, 'nothing should be stored');
     assert.deepEqual(lines, []);
     assert.deepEqual(alerts, []);
+  } finally {
+    await store.end();
+  }
+});
+
+// The verifier's finding on the M1-6 build: Postgres answers COMMIT on a
+// transaction with a failed statement with a ROLLBACK and no error, so a
+// store that just sent COMMIT would report success with nothing stored.
+test('a failed statement fails the transaction even when the work catches it and goes on', async () => {
+  const { store, lines, alerts } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction(async (tx) => {
+      await appendEvent(tx, event('tenant-swallowed', 1));
+      await tx.query('SELECT 1 / 0').catch(() => 'caught and ignored');
+      return 'the work says it is done';
+    }));
+    assert.ok(error instanceof StoreRefused, 'should be StoreRefused');
+    assert.equal(error.code, '22012');
+    assert.deepEqual(lines, [{ event: 'store.refused', ref: error.ref, code: '22012' }]);
+    assert.deepEqual(alerts, []);
+    assert.equal(await count('tenant-swallowed'), 0, 'nothing should be stored');
+  } finally {
+    await store.end();
+  }
+});
+
+test('a check the table holds, through the store, is logged as store.refused (23514)', async () => {
+  // A row that links, whose body is over the table's 65536-byte check: the
+  // link trigger passes it, and the check refuses it.
+  const body = bodyOf(readEvent({ ...event('tenant-big', 1), payload: { text: 'x'.repeat(66_000) } }), 1);
+  const { store, lines, alerts } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction((tx) =>
+      tx.query(
+        'INSERT INTO record_chain (tenant_id, seq, event_type, request_id, body, prev_hash, hash) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        ['tenant-big', 1, 'test.recorded', null, body, ZERO_HASH, chainHash(ZERO_HASH, body)],
+      ),
+    ));
+    assert.ok(error instanceof StoreRefused);
+    assert.equal(error.integrity, false);
+    assert.deepEqual(lines, [{ event: 'store.refused', ref: error.ref, code: '23514' }]);
+    assert.deepEqual(alerts, []);
+  } finally {
+    await store.end();
+  }
+});
+
+test('a database the store can\'t log in to is an outage: logged, one alert, whatever the code', async () => {
+  const url = new URL(database.appUrl);
+  url.password = 'wrong_password_throwaway';
+  const { store, lines, alerts } = testStore(url.href);
+  try {
+    const error = await failureOf(store.withTransaction(async () => {}));
+    assert.ok(error instanceof StoreUnavailable, 'should be StoreUnavailable');
+    assert.deepEqual(lines, [{ event: 'store.unavailable', ref: error.ref, code: '28P01' }]);
+    assert.deepEqual(alerts, [{ alert: 'outage', component: 'database', ref: error.ref }]);
+  } finally {
+    await store.end();
+  }
+});
+
+test('a tx kept after its transaction ended is refused', async () => {
+  const { store } = testStore(database.appUrl);
+  try {
+    const kept = await store.withTransaction(async (tx) => tx);
+    await assert.rejects(kept.query('SELECT 1'), TransactionEnded);
   } finally {
     await store.end();
   }

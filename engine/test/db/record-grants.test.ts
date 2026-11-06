@@ -95,6 +95,19 @@ test('the app is a member of the group with INHERIT and without SET or ADMIN, an
   assert.deepEqual(rows, [{ member: database.app, inherit_option: true, set_option: false, admin_option: false }]);
 });
 
+// Memberships the grant lists above don't show: a predefined role such as
+// pg_read_all_data or pg_write_all_data would give the app rights on every
+// table without a line in any table's list.
+test('the app is a member of the group and of no other role, and the group of none', async () => {
+  const rows = await withClient(database.adminUrl, async (client) => (await client.query(
+    `SELECT g.rolname AS role, u.rolname AS member
+     FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+     WHERE u.rolname IN ($1, $2) ORDER BY 1, 2`,
+    [database.app, APP_GROUP],
+  )).rows);
+  assert.deepEqual(rows, [{ role: APP_GROUP, member: database.app }]);
+});
+
 test('the app can\'t switch to the group, set created_at, or touch the table\'s triggers', async () => {
   await withClient(database.appUrl, async (client) => {
     await assert.rejects(client.query(`SET ROLE ${APP_GROUP}`), { code: '42501' }, 'SET ROLE');
@@ -108,11 +121,29 @@ test('the app can\'t switch to the group, set created_at, or touch the table\'s 
   });
 });
 
+// Every name after TO, a list included, up to WITH, GRANTED BY or the end of
+// the statement. A tripwire next to the lists above: a grant built in a DO
+// block gets past it.
+function granteesOf(sql: string): string[] {
+  const grantees: string[] = [];
+  const text = sql.replace(/--.*$/gm, '');
+  for (const match of text.matchAll(/\bGRANT\b[^;]*?\bTO\s+([^;]*?)\s*(?:\bWITH\b[^;]*|\bGRANTED\s+BY\b[^;]*)?;/gi)) {
+    for (const name of (match[1] ?? '').split(',')) grantees.push(name.trim());
+  }
+  return grantees;
+}
+
 test('every grant in the migrations goes to the group, and only to it', () => {
   const grantees = new Set<string>();
   for (const name of readdirSync(MIGRATIONS).filter((file) => file.endsWith('.sql'))) {
-    const text = readFileSync(join(MIGRATIONS, name), 'utf8').replace(/--.*$/gm, '');
-    for (const match of text.matchAll(/\bGRANT\b[^;]*?\bTO\s+([A-Za-z_"]+)/g)) grantees.add(match[1] ?? '');
+    for (const grantee of granteesOf(readFileSync(join(MIGRATIONS, name), 'utf8'))) grantees.add(grantee);
   }
   assert.deepEqual([...grantees], [APP_GROUP]);
+});
+
+test('the scan reads every name a grant goes to', () => {
+  assert.deepEqual(granteesOf('GRANT SELECT ON t TO a;'), ['a']);
+  assert.deepEqual(granteesOf('GRANT SELECT ON t TO a, PUBLIC;\n-- GRANT SELECT ON t TO hidden;\ngrant insert (x) on t to b with grant option;'), ['a', 'PUBLIC', 'b']);
+  assert.deepEqual(granteesOf('GRANT a TO b WITH INHERIT TRUE, SET FALSE;'), ['b']);
+  assert.deepEqual(granteesOf('REVOKE SELECT ON t FROM a;'), []);
 });

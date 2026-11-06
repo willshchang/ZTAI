@@ -163,6 +163,11 @@ export function parseFileList(text) {
   for (const file of files) {
     if (file === '' || hasControlCharacter(file)) throw new Error('the list of migrations on the base branch holds a path this check cannot read');
     if (!isMigration(file)) throw new Error('the list of migrations on the base branch holds a path outside engine/migrations/');
+    // Default deny: a file on main whose number can't be read would leave the
+    // highest number unknown.
+    if (nameOf(file) !== KEEP_FILE && migrationNumber(file) === null) {
+      throw new Error(`the list of migrations on the base branch holds ${file}, whose number this check cannot read`);
+    }
   }
   return files;
 }

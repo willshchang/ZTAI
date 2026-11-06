@@ -8,9 +8,11 @@
 // copied one by one, and nothing else, so it has no text to read its own way.
 //
 // When a write fails, the store decides whether the database is down:
-// - An outage: the database didn't answer, or answered with a code of class
-//   08 (connection), 53 (resources), 57P (shutdown), 58 (system) or XX
-//   (internal): https://www.postgresql.org/docs/current/errcodes-appendix.html
+// - An outage: the store couldn't connect, whatever the code (a wrong
+//   password and a missing database included), or the database didn't
+//   answer a statement, or answered with a code of class 08 (connection), 53
+//   (resources), 57P (shutdown), 58 (system) or XX (internal):
+//   https://www.postgresql.org/docs/current/errcodes-appendix.html
 //   It throws StoreUnavailable, logs store.unavailable and tells the outage
 //   watch, which raises one alert per outage (ADR 0012).
 // - A refusal: the database answered with any other code. It throws
@@ -19,6 +21,8 @@
 //   No alert for either.
 // - An error from the caller's own code, not from a statement, goes back as it
 //   was, after the rollback.
+// - A statement that failed fails the transaction, even when the caller's
+//   code caught it and went on.
 // Every failure gets a reference id. A log line holds the reference id and
 // the code, never the error's message (a Postgres message can quote row
 // values) and never a setting.
@@ -92,6 +96,14 @@ export class StoreRefused extends Error {
     this.ref = ref;
     this.code = code;
     this.integrity = integrity;
+  }
+}
+
+// A tx used after its transaction ended: a bug in the caller.
+export class TransactionEnded extends Error {
+  override readonly name = 'TransactionEnded';
+  constructor() {
+    super('This transaction has ended; its tx can no longer be used.');
   }
 }
 
@@ -205,9 +217,15 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
   // client's error event carried, used when the failed statement carried none
   // (the M1-6 spike: a connection ended by the server gave 57P01 there and no
   // code on the statement).
-  const failure = (cause: unknown, eventCode: string | undefined): Error => {
+  // A failure to connect is an outage whatever its code: a database the
+  // engine can't log in to, or that isn't there (28P01, 28000, 3D000), can't
+  // be used at all, as much as one that is down (the verifier's finding on
+  // the M1-6 build).
+  const failure = (cause: unknown, eventCode: string | undefined, connecting = false): Error => {
     const ref = newRef();
-    const { kind, code } = classify(cause);
+    const classified = classify(cause);
+    const kind = connecting ? 'outage' : classified.kind;
+    const { code } = classified;
     if (kind === 'outage') {
       say({ event: 'store.unavailable', ref, code: code === 'none' && eventCode !== undefined ? eventCode : code });
       outage.failed('database', ref);
@@ -223,9 +241,15 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
       try {
         client = await pool.connect();
       } catch (error) {
-        throw failure(error, undefined);
+        throw failure(error, undefined, true);
       }
       let eventCode: string | undefined;
+      // The first statement that failed, kept even if the work catches it: a
+      // transaction with a failed statement is over in Postgres, and COMMIT
+      // on it rolls back without an error, so the store fails it instead of
+      // reporting success.
+      let firstFailure: DatabaseFailure | undefined;
+      let open = true;
       // pg-pool takes its own listener off a client while it is checked out
       // (pg-pool 3.14.0, index.js), and with none an error from a dropped
       // connection ends the process (seen in the M1-6 spike). So the store
@@ -237,11 +261,16 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
       client.on('error', onError);
       const tx: Tx = Object.freeze({
         async query(text: string, values: readonly unknown[] = []): Promise<QueryResult> {
+          // A tx kept after its transaction ended would run on a client that
+          // is back in the pool, or destroyed.
+          if (!open) throw new TransactionEnded();
           try {
             const result = await client.query(text, [...values]);
             return { rows: result.rows, rowCount: result.rowCount };
           } catch (error) {
-            throw new DatabaseFailure(error);
+            const failed = new DatabaseFailure(error);
+            firstFailure ??= failed;
+            throw failed;
           }
         },
       });
@@ -249,6 +278,7 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
       try {
         await tx.query('BEGIN');
         const result = await fn(tx);
+        if (firstFailure !== undefined) throw firstFailure;
         await tx.query('COMMIT');
         outage.recovered('database');
         return result;
@@ -262,6 +292,7 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
         if (error instanceof DatabaseFailure) throw failure(error.failure, eventCode);
         throw error;
       } finally {
+        open = false;
         if (broken) {
           // Destroyed, not returned: a client whose transaction failed may
           // have lost its connection. Its listener stays, so an error while

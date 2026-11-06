@@ -92,6 +92,15 @@ test('a column that differs from the body fails on columns', () => {
   for (const change of changes) {
     assert.deepEqual(checkChain(TENANT, withRow(chain(3), 1, change)), { ok: false, seq: 2, reason: 'columns' });
   }
+  // The body names another tenant, or another seq, than its columns; it stays
+  // canonical and is rehashed, and the next row is linked to it, so only the
+  // check of the body against the columns sees it.
+  for (const [from, to] of [['"tenant_id":"tenant-a"', '"tenant_id":"tenant-z"'], ['"seq":2', '"seq":9']] as const) {
+    const rows = withRow(chain(3), 1, (row) => rehashed(row, row.body.replace(from, to)));
+    const third = rows[2] as ChainRow;
+    rows[2] = { ...third, prevHash: (rows[1] as ChainRow).hash, hash: chainHash((rows[1] as ChainRow).hash, third.body) };
+    assert.deepEqual(checkChain(TENANT, rows), { ok: false, seq: 2, reason: 'columns' }, to);
+  }
   // A whole, good chain, but another tenant's: only the tenant check sees it.
   assert.deepEqual(checkChain('tenant-b', chain(2, 'tenant-b')), { ok: true, count: 2 });
   assert.deepEqual(checkChain(TENANT, chain(2, 'tenant-b')), { ok: false, seq: 1, reason: 'columns' });

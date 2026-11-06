@@ -246,6 +246,8 @@ test('order: the base branch\'s list is read as NUL-closed paths under engine/mi
   assert.throws(() => parseFileList(`docs/x.md${NUL}`), /outside engine\/migrations\//);
   assert.throws(() => parseFileList(`engine/migrations/a${String.fromCharCode(10)}b.sql${NUL}`), /a path this check cannot read/);
   assert.throws(() => parseFileList(`${NUL}${NUL}`), /a path this check cannot read/);
+  // A file on main whose number can't be read leaves the highest unknown.
+  assert.throws(() => parseFileList(`engine/migrations/.gitkeep${NUL}engine/migrations/README.md${NUL}`), /holds engine\/migrations\/README\.md, whose number this check cannot read/);
 });
 
 test('report: a migration out of order fails the job, names the file and says why', () => {
