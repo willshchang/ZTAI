@@ -16,7 +16,7 @@ Grants alone would let a bug in the engine store a row that doesn't link. `verif
 
 **What the database checks when a row is added** (`engine/migrations/0002_record_chain.sql`):
 
-- A `BEFORE INSERT` trigger refuses a row whose `seq` isn't the tenant's last plus one, whose `prev_hash` isn't the last row's `hash` (64 zeros for the first), whose `hash` isn't SHA-256 of the previous hash's bytes and the body's UTF-8, computed by Postgres's own `sha256`, or whose `tenant_id`, `seq`, `event_type` or `request_id` differ from the body's. Each refusal raises `ZT001`.
+- A `BEFORE INSERT` trigger refuses a row whose `seq` isn't the tenant's last plus one, whose `prev_hash` isn't the last row's `hash` (64 zeros for the first), whose `hash` isn't SHA-256 of the previous hash's bytes and the body's UTF-8, computed by Postgres's own `sha256`, whose body isn't JSON or isn't a JSON object, or whose `tenant_id`, `seq`, `event_type` or `request_id` differ from the body's. Each refusal raises `ZT001`.
 - A second trigger refuses UPDATE, DELETE and TRUNCATE from anyone, the owner included, while it is on. It raises `ZT002`.
 - `PRIMARY KEY (tenant_id, seq)` and `UNIQUE (tenant_id, prev_hash)` (ADR 0006), and a check that the first row, and only the first, follows the zero hash. Checks on each column mirror the engine's rules.
 - The app may insert named columns only, so `created_at` is the database's. It isn't hashed.

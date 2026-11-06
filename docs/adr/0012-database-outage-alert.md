@@ -12,7 +12,7 @@ The question the intent left open: where does the alert go when the database its
 
 ## Decision
 
-**The store decides what a failure is** (`engine/src/store/store.ts`). A failure the database didn't answer, or answered with a code of class 08, 53, 57P, 58 or XX, is an outage (https://www.postgresql.org/docs/current/errcodes-appendix.html). Any other answer is a refusal. An error the caller's own code threw comes back as it was. Every failure gets a reference id, and its log line holds the reference id and the code, never the message.
+**The store decides what a failure is** (`engine/src/store/store.ts`). A failure to connect is an outage, whatever its code: a database the engine can't log in to or that isn't there (`28P01`, `28000`, `3D000`) can't be used at all. A statement the database didn't answer, or answered with a code of class 08, 53, 57P, 58 or XX, is an outage too (https://www.postgresql.org/docs/current/errcodes-appendix.html). Any other answer is a refusal. A statement that failed fails the transaction, even when the caller's code caught it: Postgres answers COMMIT on such a transaction with a ROLLBACK and no error. An error the caller's own code threw comes back as it was. Every failure gets a reference id, and its log line holds the reference id and the code, never the message.
 
 **The outage watch decides when to raise** (`engine/src/outage/outage.ts`). One alert per component until it recovers; a successful commit is the recovery. An alert holds the component and the reference id, never the error's text. If raising fails, that is logged and the next failure tries again.
 
@@ -26,3 +26,4 @@ Not chosen: a file on disk for a later sender (disk in the failure path, one mor
 - Nobody is paged before M4 (registry #27 P-50).
 - The latch is per engine process, so several processes raise one each. A stopped engine raises nothing; Azure's docs point to metric alerts to detect missing data (registry #27 P-51).
 - The store needs a log and an outage watch to start, so a failure can't go unheard by default.
+- A bug in the engine that Postgres answers with a class 08 code, such as `08P01` for a wrong number of parameters, pages as an outage (registry #27 P-60; reasoned, not tested).
