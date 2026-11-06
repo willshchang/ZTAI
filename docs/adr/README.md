@@ -16,3 +16,6 @@ One short file per big decision, in Michael Nygard's format: Title, Status, Cont
 | [0007](0007-friction-reports.md) | Friction reports | Accepted |
 | [0008](0008-enforcement-where-the-action-executes.md) | Enforcement sits where the action executes | Accepted |
 | [0009](0009-plain-sql-migrations.md) | Plain `.sql` migrations, run through `runner()` | Accepted |
+| [0010](0010-app-grants-to-a-group-role.md) | The app's grants go to a group role | Accepted |
+| [0011](0011-the-record-in-postgres.md) | The decision record in Postgres | Accepted |
+| [0012](0012-database-outage-alert.md) | The database outage alert | Accepted |

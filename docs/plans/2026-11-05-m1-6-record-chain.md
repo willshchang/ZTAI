@@ -263,3 +263,20 @@ No other agents.
 ## Drift from the plan
 
 Recorded here as the build goes.
+
+- **Build step 2 wasn't needed:** Docker Desktop (29.9.2) was running and the local database was up and healthy.
+- **The spike passed all eleven checks** on 2026-11-05, Node 24.21.0, `PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2)`, the pinned image on `127.0.0.1:55432`. What it showed:
+  - Check 3: `CREATE ROLE` of a role that exists gives `42710`; two sessions at the same moment give `23505` to the second.
+  - Check 4: with no listener on the held client, the process ended (`Unhandled 'error' event`). With one it lived; the failed `COMMIT` had no code ("Client has encountered a connection error and is not queryable"), and `57P01` came only on the client's error event. So the store logs the event's code when the statement has none.
+  - Check 5: a pool connect against a server that never answers failed in 315 ms with no code ("Connection terminated due to connection timeout"), which the plan's rule reads as an outage.
+  - The container, its anonymous data volume (created 41 seconds before, so the spike's own) and the scratch files were removed.
+- **`classify` asks whether Postgres answered** (`pg.DatabaseError`) before it reads a code as a SQLSTATE. A Node code such as `EPIPE` is five capital letters, the same shape.
+- **The table's constraints are named** (`record_chain_pkey`, `record_chain_no_fork`, `record_chain_first_row`), so a test can tell which one refused a row. The column checks keep Postgres's default names.
+- **`GRANT ... WITH INHERIT TRUE, SET FALSE` run again puts back a SET option given by hand,** seen in `roles.test.ts`; `db:roles` needs no REVOKE first.
+- **The CI order rule reads the base list only when the PR adds a migration,** so a PR that adds none never runs `git ls-tree`.
+- **A test file name:** the record's input rules and the append are in `engine/test/unit/record/append.test.ts`, not `append-input.test.ts`.
+- **92 sweep entries, N1 to N92,** more than the plan's "about 60": each check, each trigger rule and each grant has its own. G28, G30 to G34, G58 and H10 follow the code they mutate; G30 to G34 now name the login roles' whole attribute list, since the group's list holds the same words.
+- **Two tests changed while writing the entries,** so each catches by name: the never-answering server test races its own 5-second limit (with no connect timeout it would only have hung), and the other-tenant case in `check-chain.test.ts` uses a chain that is right for the other tenant (the old case also broke the body, so dropping the tenant check passed).
+- **Three code commits, not one per step:** the engine (`0103567`), the CI rule (`c122f80`) and the sweep (`5180069`). The first two leave `sweep-entries.test.ts` red on eight find texts; the third puts it right.
+- **Not covered by a test:** the pool's listener for an idle client's error (E15 says so).
+- **Threat row B15** now records L-3 as passed (2026-11-04), from the registry update copied in this PR. The threat model's "Last Updated" moves to November 2026.

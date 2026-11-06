@@ -1,9 +1,9 @@
 # Intent: M1 database (M1-5 to M1-7)
 
 **Author:** Will Chang  
-**Status:** Ready  
+**Status:** ready  
 **Date:** October 31, 2026  
-**Plan:** `docs/plans/<file>` (added as each plan exists: M1-5, M1-6, M1-7)
+**Plan:** M1-5: `docs/plans/2026-11-01-m1-5-local-postgres.md`; M1-6: `docs/plans/2026-11-05-m1-6-record-chain.md`; M1-7: added once it exists
 
 ---
 
