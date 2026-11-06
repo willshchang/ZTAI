@@ -10,6 +10,13 @@
 //    the merge base is on main, and a merged migration never changes (ADR 0004).
 //    A file only added passes, and so does one added and then changed on the
 //    same branch, which shows as added.
+//    An added migration must also come after every migration on the base
+//    branch (registry #26 P-40): one numbered at or below the highest number
+//    there, two added with one number, or one whose number can't be read
+//    fails the job and is named. CI's database is always empty, so the
+//    migration tool's own order check has nothing to compare against there.
+//    The base list is the base commit's (BASE_SHA), not the merge base's, so
+//    a migration merged to main after the branch was cut counts.
 // 3. Guard files. A change under .claude/ (at any depth), .githooks/,
 //    .github/ or engine/migrations/, or to a package.json, an
 //    eslint.config.mjs, a .gitignore or a compose.yaml, is listed: one warning
@@ -135,6 +142,59 @@ export function migrationProblems(changes) {
   return changes.filter((change) => isMigration(change.file) && change.status !== 'A');
 }
 
+// A migration's file name, as engine/test/unit/db/migrations-folder.test.ts
+// takes it: four digits, then a name.
+const MIGRATION_NAME = /^(\d{4})_[a-z0-9_]+\.sql$/;
+const KEEP_FILE = '.gitkeep';
+
+// The four digits of a migration's name, or null when the name has none this
+// check can read.
+export function migrationNumber(file) {
+  const match = MIGRATION_NAME.exec(nameOf(file));
+  return match === null ? null : match[1];
+}
+
+// Reads the output of: git ls-tree -r -z --name-only <commit> -- engine/migrations/
+// Each path is closed by NUL.
+export function parseFileList(text) {
+  if (text === '') return [];
+  const files = text.split(NUL);
+  if (files.pop() !== '') throw new Error('the list of migrations on the base branch does not end with a closed field');
+  for (const file of files) {
+    if (file === '' || hasControlCharacter(file)) throw new Error('the list of migrations on the base branch holds a path this check cannot read');
+    if (!isMigration(file)) throw new Error('the list of migrations on the base branch holds a path outside engine/migrations/');
+  }
+  return files;
+}
+
+// Added migrations that don't come after every migration on the base branch,
+// each with the reason. baseFiles is the base commit's list.
+export function orderProblems(changes, baseFiles) {
+  const baseNumbers = baseFiles.map(migrationNumber).filter((number) => number !== null).sort();
+  const highest = baseNumbers.length > 0 ? baseNumbers[baseNumbers.length - 1] : null;
+  const seen = new Map();
+  const problems = [];
+  for (const change of changes) {
+    if (change.status !== 'A' || !isMigration(change.file) || nameOf(change.file) === KEEP_FILE) continue;
+    const number = migrationNumber(change.file);
+    if (number === null) {
+      problems.push({ file: change.file, why: 'its name has no number this check can read (0001_name.sql)' });
+    } else if (highest !== null && number <= highest) {
+      problems.push({ file: change.file, why: `its number, ${number}, is not above ${highest}, the highest on the base branch` });
+    } else if (seen.has(number)) {
+      problems.push({ file: change.file, why: `it has the number of ${seen.get(number)}, also added here` });
+    } else {
+      seen.set(number, change.file);
+    }
+  }
+  return problems;
+}
+
+// True when the change adds a migration, so the base branch's list is needed.
+export function addsMigration(changes) {
+  return changes.some((change) => change.status === 'A' && isMigration(change.file) && nameOf(change.file) !== KEEP_FILE);
+}
+
 // Files that are guard files by their name, at any depth. A workspace's
 // package.json decides what npm test runs. eslint.config.mjs holds the lint
 // rules that keep policy pure and the type policies behind the base rules.
@@ -190,12 +250,14 @@ function countOf(number, one, many) {
 
 // What the job prints and writes for a list of changes: the workflow command
 // lines, the Markdown for the job summary, and whether the job fails.
-export function report(changes) {
+// baseFiles is the base commit's list of migrations.
+export function report(changes, baseFiles = []) {
   const locks = changes.filter((change) => isLockFile(change.file));
   const unmatched = lockProblems(changes);
   const guards = changes.filter((change) => isGuardFile(change.file));
   const migrations = changes.filter((change) => isMigration(change.file));
   const merged = migrationProblems(changes);
+  const disordered = orderProblems(changes, baseFiles);
 
   const lines = [];
   for (const { status, file } of unmatched) {
@@ -205,6 +267,10 @@ export function report(changes) {
   for (const { status, file } of merged) {
     const message = `${file} was ${STATUS_WORDS.get(status)}, and it is on main. A merged migration never changes: a mistake is fixed by a new migration (ADR 0004, threat model row B15). A rename shows as a delete and an add.`;
     lines.push(`::error file=${escapeProperty(file)},title=Merged migration changed::${escapeData(message)}`);
+  }
+  for (const { file, why } of disordered) {
+    const message = `${file} was added, and ${why}. A new migration comes after every migration on main, or the migration tool refuses it on a database that already ran a later one (registry #26 P-40).`;
+    lines.push(`::error file=${escapeProperty(file)},title=Migration out of order::${escapeData(message)}`);
   }
   if (guards.length > 0) {
     // First one line that names them all: GitHub shows a limited number of
@@ -218,7 +284,7 @@ export function report(changes) {
     }
   }
   lines.push(
-    `Changed files check: ${countOf(changes.length, 'changed file', 'changed files')}, ${countOf(unmatched.length, 'lock file', 'lock files')} with no package.json change, ${merged.length > 0 ? `${countOf(merged.length, 'merged migration', 'merged migrations')} changed, ` : ''}${countOf(guards.length, 'guard file', 'guard files')}.`,
+    `Changed files check: ${countOf(changes.length, 'changed file', 'changed files')}, ${countOf(unmatched.length, 'lock file', 'lock files')} with no package.json change, ${merged.length > 0 ? `${countOf(merged.length, 'merged migration', 'merged migrations')} changed, ` : ''}${disordered.length > 0 ? `${countOf(disordered.length, 'migration', 'migrations')} out of order, ` : ''}${countOf(guards.length, 'guard file', 'guard files')}.`,
   );
 
   const row = (file, text) => `| <code>${escapeForSummary(file)}</code> | ${text} |`;
@@ -251,14 +317,17 @@ export function report(changes) {
       : [
           '| File | Result |',
           '|---|---|',
-          ...migrations.map(({ status, file }) =>
-            row(
+          ...migrations.map(({ status, file }) => {
+            const disorder = disordered.find((problem) => problem.file === file);
+            return row(
               file,
-              status === 'A'
-                ? 'added. Read it before merging: it can\'t change once merged'
-                : `**${STATUS_WORDS.get(status)}, and it is on main. The job fails.**`,
-            ),
-          ),
+              disorder !== undefined
+                ? `**added, but ${escapeForSummary(disorder.why)}. The job fails.**`
+                : status === 'A'
+                  ? 'added. Read it before merging: it can\'t change once merged'
+                  : `**${STATUS_WORDS.get(status)}, and it is on main. The job fails.**`,
+            );
+          }),
         ]),
     '',
     `### Guard files: ${guards.length}`,
@@ -275,7 +344,7 @@ export function report(changes) {
     '',
   ].join('\n');
 
-  return { lines, summary, failed: unmatched.length > 0 || merged.length > 0 };
+  return { lines, summary, failed: unmatched.length > 0 || merged.length > 0 || disordered.length > 0 };
 }
 
 // The files that differ between the merge base of the two commits and the
@@ -287,9 +356,18 @@ function gitDiff(base, head) {
   });
 }
 
+// The migrations on one commit: the base branch's, for the order rule.
+function gitBaseMigrations(base) {
+  return execFileSync('git', ['ls-tree', '-r', '-z', '--name-only', base, '--', 'engine/migrations/'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
 // The whole check. The two commit ids come from the environment, never from
 // the command line, so nothing a pull request names is pasted into a shell.
-export function run(env, readDiff = gitDiff) {
+// The base branch's migrations are read only when the change adds one.
+export function run(env, readDiff = gitDiff, readBaseMigrations = gitBaseMigrations) {
   const base = env.BASE_SHA;
   const head = env.HEAD_SHA;
   if (typeof base !== 'string' || !COMMIT_ID.test(base) || typeof head !== 'string' || !COMMIT_ID.test(head)) {
@@ -309,7 +387,19 @@ export function run(env, readDiff = gitDiff) {
       summary: '',
     };
   }
-  const { lines, summary, failed } = report(changes);
+  let baseFiles = [];
+  if (addsMigration(changes)) {
+    try {
+      baseFiles = parseFileList(readBaseMigrations(base));
+    } catch (error) {
+      return {
+        exitCode: 1,
+        lines: [errorLine(`The migrations on the base branch could not be read, so nothing was checked: ${error instanceof Error ? error.message : String(error)}`)],
+        summary: '',
+      };
+    }
+  }
+  const { lines, summary, failed } = report(changes, baseFiles);
   return { exitCode: failed ? 1 : 0, lines, summary };
 }
 
