@@ -28,6 +28,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'name-rules': [],
   'directory': ['name-rules'],
   'policy': ['canonical', 'name-rules', 'directory', 'request'],
+  'outage': [],
+  'store': ['outage'],
+  'record': ['canonical', 'name-rules'],
   'index.ts': [],
 };
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { APP_GROUP } from '../../db/roles.ts';
 import { ADMIN_PASSWORD, adminUrl, newDatabase, runRoles, runScript, withClient } from './harness.ts';
 import type { TestDatabase } from './harness.ts';
 
@@ -35,14 +36,54 @@ after(async () => {
   await database.drop();
 });
 
-test('db:roles prints the two role names and nothing else, on a first run and on a second', () => {
+test('db:roles prints the role names and nothing else, on a first run and on a second', () => {
   for (const run of ['first', 'second']) {
     const result = runRoles(database);
     assert.equal(result.status, 0, `${run} run: status`);
     assertNoSecret(`${result.stdout}${result.stderr}`, database);
-    assert.equal(result.stdout, `Roles ready: ${database.owner}, ${database.app}.\n`, `${run} run: stdout`);
+    assert.equal(result.stdout, `Roles ready: ${database.owner}, ${database.app} (member of ${APP_GROUP}).\n`, `${run} run: stdout`);
     assert.equal(result.stderr, '', `${run} run: stderr`);
   }
+});
+
+// The group the migrations grant the app's rights to (ADR 0010). It is shared
+// by every database on the server, so these tests change it only in ways the
+// next run of db:roles puts back, and that no member could use: attributes
+// are never inherited, and the app can't switch to the group.
+test('the group can\'t log in and holds no power, and the app is in it with INHERIT and without SET', async () => {
+  assert.equal(runRoles(database).status, 0);
+  const { group, member } = await withClient(database.adminUrl, async (client) => ({
+    group: (await client.query(
+      'SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = $1',
+      [APP_GROUP],
+    )).rows,
+    member: (await client.query(
+      `SELECT m.inherit_option, m.set_option, m.admin_option
+       FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+       WHERE g.rolname = $1 AND u.rolname = $2`,
+      [APP_GROUP, database.app],
+    )).rows,
+  }));
+  assert.deepEqual(group, [{ rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolbypassrls: false, rolreplication: false }]);
+  assert.deepEqual(member, [{ inherit_option: true, set_option: false, admin_option: false }]);
+});
+
+test('a run puts back a power the group was given by hand, and a SET option the app was given', async () => {
+  assert.equal(runRoles(database).status, 0);
+  await withClient(database.adminUrl, async (client) => {
+    await client.query(`ALTER ROLE ${APP_GROUP} CREATEDB`);
+    await client.query(`GRANT ${APP_GROUP} TO ${database.app} WITH SET TRUE`);
+  });
+  assert.equal(runRoles(database).status, 0);
+  const rows = await withClient(database.adminUrl, async (client) => ({
+    createdb: (await client.query('SELECT rolcreatedb FROM pg_roles WHERE rolname = $1', [APP_GROUP])).rows,
+    set: (await client.query(
+      `SELECT m.set_option FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+       WHERE g.rolname = $1 AND u.rolname = $2`,
+      [APP_GROUP, database.app],
+    )).rows,
+  }));
+  assert.deepEqual(rows, { createdb: [{ rolcreatedb: false }], set: [{ set_option: false }] });
 });
 
 test('neither role is a superuser or holds any other power, and both can log in', async () => {

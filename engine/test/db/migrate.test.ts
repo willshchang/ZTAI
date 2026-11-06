@@ -4,7 +4,7 @@
 // as a child process, the way npm runs it.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -15,6 +15,7 @@ import { MIGRATE_SCRIPT, newDatabase, runRoles, runScript, withClient } from './
 import type { TestDatabase } from './harness.ts';
 
 const TEMP = mkdtempSync(join(tmpdir(), 'ztai-migrate-'));
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'migrations');
 after(() => rmSync(TEMP, { recursive: true, force: true }));
 
 function folderWith(files: Readonly<Record<string, string>>): string {
@@ -137,13 +138,22 @@ before(async () => {
   realFolder = await emptyDatabase();
 });
 
-test('the script on the real folder: it runs as the owner and prints no secret', () => {
-  const result = runScript(MIGRATE_SCRIPT, { DATABASE_URL: realFolder.ownerUrl });
-  assert.equal(result.status, 0, 'status');
-  const output = `${result.stdout}${result.stderr}`;
-  assert.equal(output.includes(realFolder.ownerPassword), false, 'the output holds the owner password');
-  assert.equal(/postgres(?:ql)?:\/\//.test(output), false, 'the output holds a connection string');
-  assert.equal(result.stdout, 'No migrations to run!\n');
+test('the script on the real folder: it runs as the owner, runs each migration once and prints no secret', async () => {
+  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).map((name) => name.slice(0, -'.sql'.length)).sort();
+  assert.ok(files.length > 0, 'the real folder should hold migrations');
+  for (const run of ['first', 'second']) {
+    const result = runScript(MIGRATE_SCRIPT, { DATABASE_URL: realFolder.ownerUrl });
+    assert.equal(result.status, 0, `${run} run: status`);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.equal(output.includes(realFolder.ownerPassword), false, `${run} run: the output holds the owner password`);
+    assert.equal(/postgres(?:ql)?:\/\//.test(output), false, `${run} run: the output holds a connection string`);
+    if (run === 'first') {
+      for (const name of files) assert.ok(result.stdout.includes(`MIGRATION ${name} (UP)`), `the first run should run ${name}`);
+    } else {
+      assert.equal(result.stdout, 'No migrations to run!\n', 'the second run should have nothing to do');
+    }
+  }
+  assert.deepEqual(await applied(realFolder), files);
 });
 
 test('the script with the wrong password fails, names the problem and prints no secret', () => {

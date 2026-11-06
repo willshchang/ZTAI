@@ -15,10 +15,17 @@ const DOWN_SECTION = /^\s*--[\s-]*down\s+migration/im;
 
 function problems(files: ReadonlyArray<readonly [string, string]>): string[] {
   const found: string[] = [];
+  // Two files with one number leave their order to the file names (registry
+  // #26 P-40).
+  const numbers = new Map<string, string>();
   for (const [name, text] of files) {
     if (name === '.gitkeep') continue;
     if (!FILE_NAME.test(name)) found.push(`${name}: not a file name this folder takes`);
     if (DOWN_SECTION.test(text)) found.push(`${name}: has a Down section`);
+    const number = name.slice(0, 4);
+    const first = numbers.get(number);
+    if (first !== undefined) found.push(`${name}: has the number of ${first}`);
+    else numbers.set(number, name);
   }
   return found;
 }
@@ -36,6 +43,11 @@ test('a file name outside the rule is found', () => {
     assert.deepEqual(problems([[name, 'SELECT 1;']]), [`${name}: not a file name this folder takes`], name);
   }
   assert.deepEqual(problems([['0001_a.sql', 'SELECT 1;'], ['0012_b_c2.sql', 'SELECT 1;'], ['.gitkeep', '']]), []);
+});
+
+test('a number used twice is found', () => {
+  assert.deepEqual(problems([['0001_a.sql', 'SELECT 1;'], ['0001_b.sql', 'SELECT 1;']]), ['0001_b.sql: has the number of 0001_a.sql']);
+  assert.deepEqual(problems([['0001_a.sql', 'SELECT 1;'], ['0002_a.sql', 'SELECT 1;']]), []);
 });
 
 test('a Down section is found, in each form the tool reads', () => {
