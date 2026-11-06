@@ -23,7 +23,9 @@
 //   was, after the rollback, unless a statement had failed first: then the
 //   database's failure wins.
 // - A statement that failed fails the transaction, even when the caller's
-//   code caught it and went on.
+//   code caught it and went on, or didn't wait for it. A COMMIT the database
+//   answers with anything but COMMIT fails it too.
+// - Each transaction runs at Read Committed, whatever the role's default.
 // - A statement that takes longer than the query timeout is an outage.
 // Every failure gets a reference id. A log line holds the reference id and
 // the code, never the error's message (a Postgres message can quote row
@@ -133,6 +135,11 @@ class DatabaseFailure extends Error {
     this.failure = failure;
   }
 }
+
+// A COMMIT the database answered with anything but COMMIT, with no failed
+// statement to say why. Nothing shows what happened to the work, so it is
+// read as an outage, as an error that can't be read is (review C-1 of #28).
+const NOT_COMMITTED = Object.freeze({ code: 'NOT_COMMITTED' });
 
 type Kind = 'outage' | 'refused' | 'integrity';
 
@@ -272,27 +279,43 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
         if (code !== 'none' && code !== 'unreadable') eventCode = code;
       };
       client.on('error', onError);
+      // Every statement goes through here, so its failure is marked as the
+      // database's and kept.
+      const run = async (text: string, values: readonly unknown[] = []): Promise<pg.QueryResult> => {
+        // A tx kept after its transaction ended would run on a client that
+        // is back in the pool, or destroyed.
+        if (!open) throw new TransactionEnded();
+        try {
+          return await client.query(text, [...values]);
+        } catch (error) {
+          const failed = new DatabaseFailure(error);
+          firstFailure ??= failed;
+          throw failed;
+        }
+      };
       const tx: Tx = Object.freeze({
         async query(text: string, values: readonly unknown[] = []): Promise<QueryResult> {
-          // A tx kept after its transaction ended would run on a client that
-          // is back in the pool, or destroyed.
-          if (!open) throw new TransactionEnded();
-          try {
-            const result = await client.query(text, [...values]);
-            return { rows: result.rows, rowCount: result.rowCount };
-          } catch (error) {
-            const failed = new DatabaseFailure(error);
-            firstFailure ??= failed;
-            throw failed;
-          }
+          const result = await run(text, values);
+          return { rows: result.rows, rowCount: result.rowCount };
         },
       });
       let broken = false;
       try {
-        await tx.query('BEGIN');
+        // Pinned, not taken from the role or the database: the record's
+        // per-tenant lock works only if the second writer reads the last row
+        // after it gets the lock, which Repeatable Read doesn't do (review C-6
+        // of #28). https://www.postgresql.org/docs/current/transaction-iso.html
+        await run('BEGIN ISOLATION LEVEL READ COMMITTED');
         const result = await fn(tx);
+        const committed = await run('COMMIT');
+        // COMMIT on a transaction with a failed statement rolls back with no
+        // error and answers ROLLBACK (https://www.postgresql.org/docs/current/sql-commit.html).
+        // The store looks for a failed statement after COMMIT, not before, so
+        // one the work started and didn't wait for is seen too: pg sends
+        // statements in order, so its answer is in by then. And it fails
+        // unless the answer is COMMIT (review C-1 of #28).
         if (firstFailure !== undefined) throw firstFailure;
-        await tx.query('COMMIT');
+        if (committed.command !== 'COMMIT') throw new DatabaseFailure(NOT_COMMITTED);
         outage.recovered('database');
         return result;
       } catch (error) {

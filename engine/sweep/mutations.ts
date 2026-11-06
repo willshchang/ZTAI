@@ -5517,7 +5517,7 @@ export const MUTATIONS: readonly Mutation[] = [
   {
     id: "N110",
     file: "engine/src/store/store.ts",
-    what: "store: a failed statement the work caught is committed as a success",
+    what: "store: no look for a failed statement after COMMIT, so one the work caught or didn't wait for isn't reported as itself",
     find: "        if (firstFailure !== undefined) throw firstFailure;\n",
     replace: "",
     suite: "db",
@@ -5534,7 +5534,7 @@ export const MUTATIONS: readonly Mutation[] = [
     id: "N112",
     file: "engine/src/store/store.ts",
     what: "store: a tx kept after its transaction ended still runs queries",
-    find: "          if (!open) throw new TransactionEnded();\n",
+    find: "        if (!open) throw new TransactionEnded();\n",
     replace: "",
     suite: "db",
   },
@@ -5643,6 +5643,33 @@ export const MUTATIONS: readonly Mutation[] = [
     what: "store: any query timeout is taken",
     find: "  if (!Number.isInteger(queryTimeout) || queryTimeout < 1 || queryTimeout > 600_000) {",
     replace: "  if (false) {",
+    suite: "db",
+  },
+  // M1-6 (#28), round 3 (the cold review): COMMIT's answer, the isolation
+  // level, and U+0000 in a payload. N110 now points at the one check for a
+  // failed statement, which runs after COMMIT (C-1).
+  {
+    id: "N126",
+    file: "engine/src/store/store.ts",
+    what: "store: a COMMIT answered with ROLLBACK is taken as a success",
+    find: "        if (committed.command !== 'COMMIT') throw new DatabaseFailure(NOT_COMMITTED);\n",
+    replace: "",
+    suite: "db",
+  },
+  {
+    id: "N127",
+    file: "engine/src/store/store.ts",
+    what: "store: a transaction takes the role's default isolation level",
+    find: "        await run('BEGIN ISOLATION LEVEL READ COMMITTED');",
+    replace: "        await run('BEGIN');",
+    suite: "db",
+  },
+  {
+    id: "N128",
+    file: "engine/src/record/record.ts",
+    what: "record: a payload that holds U+0000 is taken",
+    find: "  if (holdsNul(parsed)) throw new RecordInputError(",
+    replace: "  if (false) throw new RecordInputError(",
     suite: "db",
   },
 ];

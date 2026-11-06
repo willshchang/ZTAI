@@ -99,6 +99,18 @@ function own(holder: object, name: string): unknown {
   return property.value;
 }
 
+const NUL = String.fromCharCode(0);
+
+// True when a key or a text anywhere in a parsed JSON value holds U+0000.
+function holdsNul(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes(NUL);
+  if (Array.isArray(value)) return value.some(holdsNul);
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).some(([key, item]) => key.includes(NUL) || holdsNul(item));
+  }
+  return false;
+}
+
 function isId(value: unknown): value is string {
   return typeof value === 'string' && ID_PATTERN.test(value);
 }
@@ -139,12 +151,18 @@ export function readEvent(input: unknown): EventInput & { readonly payloadText: 
   } catch (error) {
     throw new RecordInputError(`The payload can't be written as canonical JSON: ${error instanceof CanonicalError ? error.message : 'it could not be read'}.`);
   }
+  const parsed: unknown = JSON.parse(payloadText);
+  // Canonical JSON writes U+0000 as an escape, but the database's jsonb
+  // refuses it in a string, so the link trigger would refuse the row as
+  // ZT001 and an input problem would be logged as record.integrity (review
+  // C-4 of #28). https://www.postgresql.org/docs/current/datatype-json.html
+  if (holdsNul(parsed)) throw new RecordInputError('The payload holds the character U+0000, which the record can\'t store.');
   return Object.freeze({
     tenantId,
     eventType,
     requestId,
     at,
-    payload: JSON.parse(payloadText) as CanonicalObject,
+    payload: parsed as CanonicalObject,
     payloadText,
   });
 }

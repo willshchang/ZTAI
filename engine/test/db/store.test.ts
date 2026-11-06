@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
-import { ZERO_HASH, appendEvent, bodyOf, chainHash, readEvent } from '../../src/record/record.ts';
+import pg from 'pg';
+
+import { RecordInputError, ZERO_HASH, appendEvent, bodyOf, chainHash, readEvent } from '../../src/record/record.ts';
 import { StoreRefused, StoreUnavailable, TransactionEnded } from '../../src/store/store.ts';
 import { migratedDatabase, testStore, withClient } from './harness.ts';
 import type { TestDatabase } from './harness.ts';
@@ -162,6 +164,67 @@ test('a failed statement fails the transaction even when the work catches it and
     assert.deepEqual(lines, [{ event: 'store.refused', ref: error.ref, code: '22012' }]);
     assert.deepEqual(alerts, []);
     assert.equal(await count('tenant-swallowed'), 0, 'nothing should be stored');
+  } finally {
+    await store.end();
+  }
+});
+
+// Review C-1 of #28: the statement fails after the work has returned, so the
+// store's check before COMMIT can't see it. The work returns with no I/O
+// after it starts the statement, so its answer can't have come back yet.
+test('a statement the work started and didn\'t wait for, failing after the work returned, fails the transaction', async () => {
+  const { store, lines, alerts } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction(async (tx) => {
+      await appendEvent(tx, event('tenant-unawaited', 1));
+      void tx.query('SELECT 1 / 0').catch(() => 'never looked at');
+      return 'ok';
+    }));
+    assert.ok(error instanceof StoreRefused, 'should be StoreRefused, with the statement\'s own code');
+    assert.equal(error.code, '22012');
+    assert.deepEqual(lines, [{ event: 'store.refused', ref: error.ref, code: '22012' }]);
+    assert.deepEqual(alerts, []);
+    assert.equal(await count('tenant-unawaited'), 0, 'nothing should be stored');
+  } finally {
+    await store.end();
+  }
+});
+
+// Review C-1 of #28: a COMMIT the database answers with ROLLBACK and no failed
+// statement. pg's Client sends ROLLBACK in its place for this test only, so
+// the answer is the database's own.
+test('a COMMIT answered with anything but COMMIT fails the transaction as an outage, and nothing is stored', async () => {
+  const proto = pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown };
+  const original = proto.query;
+  proto.query = function (this: unknown, ...args: unknown[]): unknown {
+    return original.apply(this, args[0] === 'COMMIT' ? ['ROLLBACK', ...args.slice(1)] : args);
+  };
+  const { store, lines, alerts } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction((tx) => appendEvent(tx, event('tenant-not-committed', 1))));
+    assert.ok(error instanceof StoreUnavailable, 'should be StoreUnavailable');
+    assert.deepEqual(lines, [{ event: 'store.unavailable', ref: error.ref, code: 'NOT_COMMITTED' }]);
+    assert.deepEqual(alerts, [{ alert: 'outage', component: 'database', ref: error.ref }]);
+  } finally {
+    proto.query = original;
+    await store.end();
+  }
+  assert.equal(await count('tenant-not-committed'), 0, 'nothing should be stored');
+});
+
+// Review C-4 of #28: before, the database refused this row as ZT001 and the
+// store logged record.integrity.
+test('a payload that holds U+0000 is refused before the database sees it: an input error, and nothing logged', async () => {
+  const { store, lines, alerts } = testStore(database.appUrl);
+  try {
+    const error = await failureOf(store.withTransaction((tx) =>
+      appendEvent(tx, { ...event('tenant-nul', 1), payload: { text: `a${String.fromCharCode(0)}b` } }),
+    ));
+    assert.ok(error instanceof RecordInputError, 'should be RecordInputError');
+    assert.match(error.message, /U\+0000/);
+    assert.deepEqual(lines, []);
+    assert.deepEqual(alerts, []);
+    assert.equal(await count('tenant-nul'), 0);
   } finally {
     await store.end();
   }

@@ -76,6 +76,7 @@ test('a good event is read into a frozen copy, the payload copied from its canon
 
 test('each rule on the event refuses by name', () => {
   const space = ' ';
+  const nul = String.fromCharCode(0);
   const cases: Array<[unknown, RegExp]> = [
     [null, /must be a plain object/],
     [[], /must be a plain object/],
@@ -96,8 +97,15 @@ test('each rule on the event refuses by name', () => {
     [{ ...GOOD, payload: [1] }, /payload must be an object/],
     [{ ...GOOD, payload: null }, /payload must be an object/],
     [{ ...GOOD, payload: { n: 1.5 } }, /payload can't be written as canonical JSON: a number must be a safe integer/],
+    // Review C-4 of #28: the database's jsonb refuses U+0000, in a text or a key.
+    [{ ...GOOD, payload: { text: `a${nul}b` } }, /payload holds the character U\+0000/],
+    [{ ...GOOD, payload: { [`k${nul}`]: 1 } }, /payload holds the character U\+0000/],
+    [{ ...GOOD, payload: { list: [1, { deep: [nul] }] } }, /payload holds the character U\+0000/],
   ];
   for (const [input, rule] of cases) assert.match(refusal(input), rule, JSON.stringify(input));
+  // A backslash and "u0000" as text is not the character, and is taken.
+  const escapeText = `${String.fromCharCode(92)}u0000`;
+  assert.equal(readEvent({ ...GOOD, payload: { text: escapeText } }).payload['text'], escapeText);
   const { tenantId: _tenant, ...noTenant } = GOOD;
   assert.equal(_tenant, 'tenant-a');
   assert.equal(refusal(noTenant), 'The event has no tenantId.');
