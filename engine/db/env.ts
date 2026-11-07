@@ -13,8 +13,14 @@
 // parts (clientConfig), never the text. The driver's own reader
 // (pg-connection-string) and URL don't always agree: with a leading space URL
 // reads 127.0.0.1 and the driver a host named "base" (review R1-1 of #26).
+//
+// And no PG variable: pg fills every setting the config leaves out from one
+// (PGSSLMODE, PGOPTIONS and others), so an environment holding any is refused
+// (registry #26 P-47). The rule is the engine store's, so both keep one copy.
 
 import type { ClientConfig } from 'pg';
+
+import { pgVariables, pgVariablesReason } from '../src/store/environment.ts';
 
 export class DbEnvError extends Error {
   override readonly name = 'DbEnvError';
@@ -57,6 +63,8 @@ function decode(variable: string, part: string, text: string): string {
 }
 
 export function readDbUrl(env: Readonly<Record<string, string | undefined>>, variable: string, userRule: RegExp): DbUrl {
+  const pgNames = pgVariables(env);
+  if (pgNames.length > 0) throw new DbEnvError(pgVariablesReason(pgNames));
   const text = env[variable];
   if (typeof text !== 'string' || text === '') throw new DbEnvError(`${variable} is missing.`);
   if (!PRINTABLE.test(text)) {

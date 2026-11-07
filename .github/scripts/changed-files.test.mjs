@@ -24,7 +24,10 @@ import {
   isLockFile,
   isMigration,
   lockProblems,
+  migrationNumber,
   migrationProblems,
+  orderProblems,
+  parseFileList,
   parseNameStatus,
   report,
   run,
@@ -190,6 +193,95 @@ test('migrations: only the folder at the root counts, in any case', () => {
     assert.equal(isMigration(file), false, file);
     assert.deepEqual(migrationFiles([['M', file]]), [], file);
   }
+});
+
+// The order rule (registry #26 P-40): an added migration comes after every
+// migration on the base branch.
+
+function orderOf(pairs, baseFiles) {
+  return orderProblems(changesOf(pairs), baseFiles);
+}
+
+const ON_BASE = ['engine/migrations/.gitkeep', 'engine/migrations/0001_public_schema.sql', 'engine/migrations/0002_record_chain.sql'];
+
+test('order: a migration\'s number is its four digits, or null when the name has none', () => {
+  assert.equal(migrationNumber('engine/migrations/0003_next.sql'), '0003');
+  for (const file of ['engine/migrations/.gitkeep', 'engine/migrations/3_next.sql', 'engine/migrations/0003-next.sql', 'engine/migrations/0003_Next.sql', 'engine/migrations/0003_next.SQL', 'engine/migrations/README.md']) {
+    assert.equal(migrationNumber(file), null, file);
+  }
+});
+
+test('order: an added migration above the highest on the base passes', () => {
+  assert.deepEqual(orderOf([['A', 'engine/migrations/0003_next.sql']], ON_BASE), []);
+  assert.deepEqual(orderOf([['A', 'engine/migrations/0010_later.sql']], ON_BASE), []);
+  assert.deepEqual(orderOf([['A', 'engine/migrations/0001_first.sql']], ['engine/migrations/.gitkeep']), [], 'an empty base has nothing to be below');
+  assert.deepEqual(orderOf([['A', 'engine/migrations/.gitkeep']], ON_BASE), [], '.gitkeep is not a migration');
+});
+
+test('order: an added migration at or below the highest on the base is a problem', () => {
+  for (const number of ['0001', '0002']) {
+    assert.deepEqual(orderOf([['A', `engine/migrations/${number}_late.sql`]], ON_BASE), [
+      { file: `engine/migrations/${number}_late.sql`, why: `its number, ${number}, is not above 0002, the highest on the base branch` },
+    ], number);
+  }
+});
+
+test('order: two added with one number, and a name with no number, are problems', () => {
+  assert.deepEqual(orderOf([['A', 'engine/migrations/0003_a.sql'], ['A', 'engine/migrations/0003_b.sql']], ON_BASE), [
+    { file: 'engine/migrations/0003_b.sql', why: 'it has the number of engine/migrations/0003_a.sql, also added here' },
+  ]);
+  assert.deepEqual(orderOf([['A', 'engine/migrations/next.sql']], ON_BASE), [
+    { file: 'engine/migrations/next.sql', why: 'its name has no number this check can read (0001_name.sql)' },
+  ]);
+});
+
+test('order: only added migrations are judged by number; a changed one is the merged-migrations rule\'s', () => {
+  assert.deepEqual(orderOf([['M', 'engine/migrations/0001_public_schema.sql'], ['A', 'docs/0001_x.sql']], ON_BASE), []);
+});
+
+test('order: the base branch\'s list is read as NUL-closed paths under engine/migrations/, or refused', () => {
+  assert.deepEqual(parseFileList(''), []);
+  assert.deepEqual(parseFileList(`${ON_BASE.join(NUL)}${NUL}`), ON_BASE);
+  assert.throws(() => parseFileList('engine/migrations/0001_a.sql'), /does not end with a closed field/);
+  assert.throws(() => parseFileList(`docs/x.md${NUL}`), /outside engine\/migrations\//);
+  assert.throws(() => parseFileList(`engine/migrations/a${String.fromCharCode(10)}b.sql${NUL}`), /a path this check cannot read/);
+  assert.throws(() => parseFileList(`${NUL}${NUL}`), /a path this check cannot read/);
+  // A file on main whose number can't be read leaves the highest unknown.
+  assert.throws(() => parseFileList(`engine/migrations/.gitkeep${NUL}engine/migrations/README.md${NUL}`), /holds engine\/migrations\/README\.md, whose number this check cannot read/);
+});
+
+test('report: a migration out of order fails the job, names the file and says why', () => {
+  const { lines, summary, failed } = report(changesOf([['A', 'engine/migrations/0002_late.sql']]), ON_BASE);
+  assert.equal(failed, true);
+  assert.equal(
+    lines[0],
+    '::error file=engine/migrations/0002_late.sql,title=Migration out of order::engine/migrations/0002_late.sql was added, and its number, 0002, is not above 0002, the highest on the base branch. A new migration comes after every migration on main, or the migration tool refuses it on a database that already ran a later one (registry #26 P-40).',
+  );
+  assert.equal(lines[lines.length - 1], 'Changed files check: 1 changed file, 0 lock files with no package.json change, 1 migration out of order, 1 guard file.');
+  // The summary writes "_" as &#95; and "," as &#44; (escapeForSummary).
+  assert.match(summary, /\| <code>engine\/migrations\/0002&#95;late\.sql<\/code> \| \*\*added, but its number&#44; 0002&#44; is not above 0002&#44; the highest on the base branch\. The job fails\.\*\* \|/);
+});
+
+test('run: the base branch\'s migrations are read from the base commit, and only when a migration is added', () => {
+  const env = { BASE_SHA: SHA_A, HEAD_SHA: SHA_B };
+  const asked = [];
+  const listing = (commit) => {
+    asked.push(commit);
+    return `${ON_BASE.join(NUL)}${NUL}`;
+  };
+  assert.equal(run(env, () => nameStatus([['A', 'engine/migrations/0003_next.sql']]), listing).exitCode, 0);
+  assert.equal(run(env, () => nameStatus([['A', 'engine/migrations/0002_late.sql']]), listing).exitCode, 1);
+  assert.deepEqual(asked, [SHA_A, SHA_A]);
+  assert.equal(run(env, () => nameStatus([['M', 'docs/x.md']]), () => assert.fail('the list must not be read')).exitCode, 0);
+});
+
+test('run: a base list that cannot be read fails, and says nothing was checked', () => {
+  const env = { BASE_SHA: SHA_A, HEAD_SHA: SHA_B };
+  const result = run(env, () => nameStatus([['A', 'engine/migrations/0003_next.sql']]), () => {
+    throw new Error('fatal: not a tree');
+  });
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.lines, ['::error title=Changed files check::The migrations on the base branch could not be read, so nothing was checked: fatal: not a tree']);
 });
 
 test('report: a merged migration changed fails the job and names the file', () => {
@@ -613,6 +705,43 @@ test('the script, run as CI runs it: a new migration changed again on its own br
   const { result, lines } = runCopy(MIG_REPO, { BASE_SHA: MIG_BASE, HEAD_SHA: MIG_REDO });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(errorFiles(lines), []);
+});
+
+// The order rule on real repos (registry #26 P-40). The branches start from a
+// base with 0001; main then merges 0003. A branch that adds 0002 comes after
+// everything at the merge base, but not after main, so only a check of the
+// base commit's own list finds it.
+//   late: adds 0002, below main's 0003
+//   next: adds 0004
+
+const ORD_REPO = newRepo();
+write(ORD_REPO, 'engine/migrations/.gitkeep', '\n');
+write(ORD_REPO, 'engine/migrations/0001_merged.sql', 'SELECT 1;\n');
+const ORD_BASE = commitAll(ORD_REPO, 'base');
+git(ORD_REPO, 'switch', '--quiet', '--create', 'late', ORD_BASE);
+write(ORD_REPO, 'engine/migrations/0002_mine.sql', 'SELECT 2;\n');
+const ORD_LATE = commitAll(ORD_REPO, 'late');
+git(ORD_REPO, 'switch', '--quiet', '--create', 'next', ORD_BASE);
+write(ORD_REPO, 'engine/migrations/0004_mine.sql', 'SELECT 4;\n');
+const ORD_NEXT = commitAll(ORD_REPO, 'next');
+git(ORD_REPO, 'switch', '--quiet', 'main');
+write(ORD_REPO, 'engine/migrations/0003_main.sql', 'SELECT 3;\n');
+const ORD_MAIN_TIP = commitAll(ORD_REPO, 'main merges 0003');
+
+test('the script, run as CI runs it: a migration numbered below one merged to main after the branch was cut fails the job', () => {
+  const { result, lines, summary } = runCopy(ORD_REPO, { BASE_SHA: ORD_MAIN_TIP, HEAD_SHA: ORD_LATE });
+  assert.equal(result.status, 1, result.stderr);
+  const errors = lines.filter((line) => line.startsWith('::error'));
+  assert.equal(errors.length, 1, lines.join('\n'));
+  assert.ok(errors[0].startsWith('::error file=engine/migrations/0002_mine.sql,title=Migration out of order::'), errors[0]);
+  assert.ok(errors[0].includes('is not above 0003, the highest on the base branch'), errors[0]);
+  assert.match(summary, /The job fails\./);
+});
+
+test('the script, run as CI runs it: a migration numbered above every one on main passes', () => {
+  const { result, lines } = runCopy(ORD_REPO, { BASE_SHA: ORD_MAIN_TIP, HEAD_SHA: ORD_NEXT });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(lines.some((line) => line.startsWith('::error')), false, lines.join('\n'));
 });
 
 // The two lists of lock file names

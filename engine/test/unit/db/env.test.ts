@@ -11,7 +11,8 @@ import pg from 'pg';
 
 import { ADMIN_USER, DbEnvError, ROLE_NAME, clientConfig, describeError, hideSecrets, readDbUrl } from '../../../db/env.ts';
 import { migrateConfig, runMigrations } from '../../../db/migrate.ts';
-import { applyRoles, rolesConfig, rolesSecrets } from '../../../db/roles.ts';
+import { APP_GROUP, applyRoles, rolesConfig, rolesSecrets } from '../../../db/roles.ts';
+import { pgVariablesReason } from '../../../src/store/environment.ts';
 
 const ENGINE = join(import.meta.dirname, '..', '..', '..');
 const ROLES_SCRIPT = join(ENGINE, 'db', 'roles.ts');
@@ -152,6 +153,64 @@ test('db:roles and db:migrate hand pg the checked parts, never the URL text', as
   ]);
 });
 
+// Registry #26 R2-1: the test harness hands pg the checked parts too. It
+// reads ADMIN_DATABASE_URL when it loads, so the URL is set first and the
+// harness is loaded after, with pg.Client already replaced.
+test('the test harness hands pg the checked parts, never the URL text', async () => {
+  const handed: unknown[] = [];
+  class Recording {
+    constructor(config: unknown) {
+      handed.push(config);
+    }
+    connect(): Promise<void> {
+      return Promise.reject(new Error('recorded, not connected'));
+    }
+    end(): Promise<void> {
+      return Promise.resolve();
+    }
+  }
+  const before = process.env['ADMIN_DATABASE_URL'];
+  process.env['ADMIN_DATABASE_URL'] = `postgres://postgres:${MARKER}@127.0.0.1:5432/ztai`;
+  const real = pg.Client;
+  assert.equal(Reflect.set(pg, 'Client', Recording), true, 'pg.Client could not be replaced');
+  try {
+    const harness = await import('../../db/harness.ts');
+    await assert.rejects(harness.withClient(`postgres://ztai_test_x:${MARKER}@localhost:55432/ztai_test_y`, async () => {}), /recorded, not connected/);
+  } finally {
+    Reflect.set(pg, 'Client', real);
+    if (before === undefined) delete process.env['ADMIN_DATABASE_URL'];
+    else process.env['ADMIN_DATABASE_URL'] = before;
+  }
+  assert.equal(handed.length, 1, 'withClient should make one client');
+  assert.equal(typeof handed[0], 'object', 'pg was handed a text');
+  assert.equal(Object.hasOwn(handed[0] as object, 'connectionString'), false, 'pg was handed a connection string');
+  assert.deepEqual(handed, [{ host: 'localhost', port: 55432, user: 'ztai_test_x', password: MARKER, database: 'ztai_test_y' }]);
+});
+
+// Registry #26 P-47: pg reads PG variables for any setting the config leaves
+// out, so an environment holding one is refused, by name, never the value.
+test('an environment with a PG variable is refused, by name, never the value', () => {
+  const url = good('ztai_a');
+  assert.equal(refusal({ A: url, PGSSLMODE: 'no-verify' }, 'A', ROLE_NAME), pgVariablesReason(['PGSSLMODE']));
+  assert.equal(refusal({ A: url, PGSSLMODE: 'no-verify' }, 'A', ROLE_NAME).includes('no-verify'), false);
+  assert.equal(refusal({ A: url, pgoptions: '-c x=1', PG: '' }, 'A', ROLE_NAME), pgVariablesReason(['PG', 'pgoptions']));
+  assert.equal(readDbUrl({ A: url, NOT_PG: 'x', npm_config_pg: 'x' }, 'A', ROLE_NAME).user, 'ztai_a');
+});
+
+test('both scripts refuse to start with a PG variable set, and print no value', () => {
+  const reason = pgVariablesReason(['PGSSLMODE']);
+  for (const [script, env, label] of [
+    [ROLES_SCRIPT, { ...ALL_GOOD, PGSSLMODE: 'no-verify' }, 'db:roles'],
+    [MIGRATE_SCRIPT, { DATABASE_URL: good('ztai_owner'), PGSSLMODE: 'no-verify' }, 'db:migrate'],
+  ] as const) {
+    const result = runScript(script, env);
+    assert.equal(result.status, 1, label);
+    assert.equal(result.stdout, '', label);
+    assert.equal(result.stderr, `${label} refused: ${reason}\n`, label);
+    assert.equal(result.output.includes('no-verify') || result.output.includes(MARKER), false, `${label}: the output holds a value`);
+  }
+});
+
 test('only a Postgres URL is read', () => {
   assert.equal(refusal({ A: `http://ztai_a:${MARKER}@127.0.0.1/z` }, 'A', ROLE_NAME), 'A must start with postgres://.');
 });
@@ -249,11 +308,12 @@ test('the scan finds the name when it is there', () => {
   assert.deepEqual(filesNaming(join(ENGINE, 'db'), 'DbEnvError').sort(), ['db/env.ts', 'db/migrate.ts', 'db/roles.ts']);
 });
 
-// A tripwire next to the test of what pg is handed, for the test harness too,
-// which that test can't load: it needs a database URL. A connection string
-// built under another name gets past it.
-test('under engine/db and engine/test/db nothing hands pg a connection string', () => {
+// A tripwire next to the tests of what pg is handed (the scripts, the harness
+// and the engine's store). A connection string built under another name gets
+// past it.
+test('under engine/db, engine/src and engine/test/db nothing hands pg a connection string', () => {
   assert.deepEqual(filesNaming(join(ENGINE, 'db'), 'connectionString'), []);
+  assert.deepEqual(filesNaming(join(ENGINE, 'src'), 'connectionString'), []);
   assert.deepEqual(filesNaming(join(ENGINE, 'test', 'db'), 'connectionString'), []);
 });
 
@@ -265,6 +325,9 @@ test('db:roles refuses settings that don\'t fit together', () => {
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: admin, DATABASE_URL: owner, APP_DATABASE_URL: good('ztai_app', 'other') }), /must name the same database/);
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: good('postgres', 'other'), DATABASE_URL: owner, APP_DATABASE_URL: app }), /must name the same database/);
   assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: owner, DATABASE_URL: owner, APP_DATABASE_URL: app }), /ADMIN_DATABASE_URL has a user name outside the rule/);
+  const group = /must not name ztai_app_group: it is the group the app's grants go to, and it can't log in/;
+  assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: admin, DATABASE_URL: owner, APP_DATABASE_URL: good(APP_GROUP) }), group);
+  assert.throws(() => rolesConfig({ ADMIN_DATABASE_URL: admin, DATABASE_URL: good(APP_GROUP), APP_DATABASE_URL: app }), group);
 });
 
 test('db:roles keeps all three passwords out of a failure', () => {
@@ -312,6 +375,9 @@ test('an error that can\'t be read is refused, not converted', () => {
 function runScript(script: string, env: Record<string, string>): { status: number | null; output: string; stderr: string; stdout: string } {
   const base: Record<string, string | undefined> = { ...process.env };
   for (const name of ['ADMIN_DATABASE_URL', 'DATABASE_URL', 'APP_DATABASE_URL', 'NODE_TEST_CONTEXT']) delete base[name];
+  // No PG variable from this process reaches a child; a test that wants one
+  // sets it (review R1-10 of #28).
+  for (const name of Object.keys(base)) if (/^pg/i.test(name)) delete base[name];
   const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...base, ...env }, timeout: 30_000 });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: `${result.stdout}${result.stderr}` };
 }

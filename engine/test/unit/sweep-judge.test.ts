@@ -45,7 +45,14 @@ function output(failed: number, names: readonly string[] = []): string {
 
 test('the reporter is named, for every suite', () => {
   assert.deepEqual(testArgs('engine'), ['--test', '--test-reporter=spec', 'test/unit/**/*.test.ts', 'test/smoke.test.ts']);
-  assert.deepEqual(testArgs('db'), ['--test', '--test-reporter=spec', 'test/db/**/*.test.ts', 'test/unit/db/**/*.test.ts']);
+  assert.deepEqual(testArgs('db'), [
+    '--test',
+    '--test-reporter=spec',
+    'test/db/**/*.test.ts',
+    'test/unit/db/**/*.test.ts',
+    'test/unit/store/**/*.test.ts',
+    'test/unit/record/**/*.test.ts',
+  ]);
   assert.deepEqual(testArgs('hooks'), [
     '--test',
     '--test-reporter=spec',
@@ -71,6 +78,13 @@ test('the reporter is named, for every suite', () => {
 test('a file is checked by the suite that covers it', () => {
   assert.equal(suiteOf('engine/src/policy/base.ts'), 'engine');
   assert.equal(suiteOf('engine/db/roles.ts'), 'db');
+  // The migrations, the store and the record: their controls show only
+  // against a real database.
+  assert.equal(suiteOf('engine/migrations/0002_record_chain.sql'), 'db');
+  assert.equal(suiteOf('engine/src/store/store.ts'), 'db');
+  assert.equal(suiteOf('engine/src/record/record.ts'), 'db');
+  assert.equal(suiteOf('engine/src/outage/outage.ts'), 'engine');
+  assert.equal(suiteOf('engine/src/storefront/x.ts'), 'engine', 'a folder is matched whole');
   assert.equal(suiteOf('engine/test/db/harness.ts'), 'engine');
   assert.equal(suiteOf('compose.yaml'), 'engine');
   assert.equal(suiteOf('eslint.config.mjs'), 'engine');

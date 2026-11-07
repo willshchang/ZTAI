@@ -2,7 +2,7 @@
 
 **ZTAI** is a Zero Trust engine for the AI era: every action, by a person or an agent, gets a verified identity, a policy decision and a record. **ReQ** is the first app built on it: the place a person decides when the policy says "this needs a person".
 
-Status: Mark 1, milestone M1 (engine core) in progress. Built so far: canonical JSON, the fingerprint, the request validator, the base policy rules and the two request types of Mark 1 (Access and Agent permission) with their blast radius lists. Policy is not called by anything yet. A local Postgres, its roles and the migration runner are in place, with no tables yet. No API or app code yet.
+Status: Mark 1, milestone M1 (engine core) in progress. Built so far: canonical JSON, the fingerprint, the request validator, the base policy rules and the two request types of Mark 1 (Access and Agent permission) with their blast radius lists. Policy is not called by anything yet. A local Postgres, its roles and the migration runner are in place, with the first table: the decision record, which the app can add to and read and nothing else, hash-chained and checked by the database itself. Nothing calls the record yet. No API or app code yet.
 
 To see policy decide, run `npm run demo` from the repo root (after `npm ci`). It sends six requests through the policy registry against the lab list, two ordinary ones and an attack story by an agent, and prints each decision in plain words. Lab data only; nothing is executed.
 
@@ -39,7 +39,7 @@ From the repo root:
 | Command | What it does |
 |---|---|
 | `docker compose up -d`, then `docker compose ps` | Starts the database, on this machine only. Wait for `healthy` |
-| `npm run db:roles` | Creates `ztai_owner` and `ztai_app`. Safe to run again |
+| `npm run db:roles` | Creates `ztai_owner`, `ztai_app` and the group `ztai_app_group` that the migrations grant the app's rights to. Safe to run again. Run it before `db:migrate`, and again after pulling a change to it |
 | `npm run db:migrate` | Runs the migrations in `engine/migrations/`, in order |
 | `npm run test:db` | Runs the database tests. Each test file makes its own database and removes it |
 | `docker compose down -v` | Stops it and **wipes the database**. Needed if you change value A: Postgres takes it only the first time |
