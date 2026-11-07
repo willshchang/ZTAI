@@ -75,15 +75,29 @@ SELECT kind, object, grantee, privilege FROM (
 ) found
 ORDER BY kind, object, grantee, privilege`;
 
+// Database-wide: the record's grants (M1-6) and the lifecycle's (M1-7,
+// engine/migrations/0003_lifecycle.sql). Compared sorted in this file, since
+// the server's collation may order names with underscores another way.
+interface Privilege { kind: string; object: string; grantee: string; privilege: string }
+const sorted = (rows: Privilege[]): Privilege[] =>
+  [...rows].sort((a, b) => JSON.stringify(Object.values(a)) < JSON.stringify(Object.values(b)) ? -1 : 1);
+
 test('the app holds exactly this in the database, and nothing more', async () => {
-  const rows = await withClient(database.adminUrl, async (client) => (await client.query(PRIVILEGES, [database.app, APP_GROUP])).rows);
-  const columns = ['body', 'event_type', 'hash', 'prev_hash', 'request_id', 'seq', 'tenant_id'];
-  assert.deepEqual(rows, [
-    ...columns.map((column) => ({ kind: 'column', object: `public.record_chain.${column}`, grantee: APP_GROUP, privilege: 'INSERT' })),
+  const rows = await withClient(database.adminUrl, async (client) => (await client.query(PRIVILEGES, [database.app, APP_GROUP])).rows as Privilege[]);
+  const recordColumns = ['body', 'event_type', 'hash', 'prev_hash', 'request_id', 'seq', 'tenant_id'];
+  const requestColumns = ['tenant_id', 'requester_kind', 'requester_id', 'type', 'action', 'params', 'on_behalf_of', 'reason'];
+  assert.deepEqual(sorted(rows), sorted([
+    ...recordColumns.map((column) => ({ kind: 'column', object: `public.record_chain.${column}`, grantee: APP_GROUP, privilege: 'INSERT' })),
+    ...requestColumns.map((column) => ({ kind: 'column', object: `public.requests.${column}`, grantee: APP_GROUP, privilege: 'INSERT' })),
+    { kind: 'column', object: 'public.requests.state', grantee: APP_GROUP, privilege: 'UPDATE' },
     { kind: 'database', object: 'this database', grantee: database.app, privilege: 'CONNECT' },
+    // A CHECK on requests calls it as whoever inserts (0003, the M1-7 spike).
+    { kind: 'function', object: 'public.request_params_keys_once', grantee: APP_GROUP, privilege: 'EXECUTE' },
     { kind: 'schema', object: 'public', grantee: 'PUBLIC', privilege: 'USAGE' },
     { kind: 'table', object: 'public.record_chain', grantee: APP_GROUP, privilege: 'SELECT' },
-  ]);
+    { kind: 'table', object: 'public.request_transitions', grantee: APP_GROUP, privilege: 'SELECT' },
+    { kind: 'table', object: 'public.requests', grantee: APP_GROUP, privilege: 'SELECT' },
+  ]));
 });
 
 test('the app is a member of the group with INHERIT and without SET or ADMIN, and the owner is not', async () => {

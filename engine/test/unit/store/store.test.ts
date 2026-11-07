@@ -51,15 +51,18 @@ test('a code from Postgres of class 08, 53, 57P, 58 or XX is an outage; any othe
   for (const code of ['08000', '08006', '53300', '57P01', '57P02', '57P03', '58030', 'XX000']) {
     assert.deepEqual(classify(answered(code)), { kind: 'outage', code }, code);
   }
-  for (const code of ['23505', '23514', '42501', '22012', '57014', 'P0001', '40001', 'ZT003']) {
+  for (const code of ['23505', '23514', '23503', '42501', '22012', '57014', 'P0001', '40001', 'ZT009']) {
     assert.deepEqual(classify(answered(code)), { kind: 'refused', code }, code);
   }
 });
 
-test('ZT001 and ZT002, and only those, are integrity refusals', () => {
-  assert.deepEqual(classify(answered('ZT001')), { kind: 'integrity', code: 'ZT001' });
-  assert.deepEqual(classify(answered('ZT002')), { kind: 'integrity', code: 'ZT002' });
-  for (const code of ['ZT000', 'ZT010', 'ZT00A']) assert.equal(classify(answered(code)).kind, 'refused', code);
+// The record's two codes (ADR 0011) and the lifecycle's six (ADR 0013), each
+// by name, and no other code of the ZT class.
+test('ZT001 to ZT008, and only those, are integrity refusals', () => {
+  for (const code of ['ZT001', 'ZT002', 'ZT003', 'ZT004', 'ZT005', 'ZT006', 'ZT007', 'ZT008']) {
+    assert.deepEqual(classify(answered(code)), { kind: 'integrity', code }, code);
+  }
+  for (const code of ['ZT000', 'ZT009', 'ZT010', 'ZT00A']) assert.equal(classify(answered(code)).kind, 'refused', code);
 });
 
 test('a failure Postgres did not answer is an outage, with the Node code when there is one', () => {
