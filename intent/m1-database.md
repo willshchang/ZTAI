@@ -3,7 +3,7 @@
 **Author:** Will Chang  
 **Status:** ready  
 **Date:** October 31, 2026  
-**Plan:** M1-5: `docs/plans/2026-11-01-m1-5-local-postgres.md`; M1-6: `docs/plans/2026-11-05-m1-6-record-chain.md`; M1-7: added once it exists
+**Plan:** M1-5: `docs/plans/2026-11-01-m1-5-local-postgres.md`; M1-6: `docs/plans/2026-11-05-m1-6-record-chain.md`; M1-7: `docs/plans/2026-11-07-m1-7-lifecycle.md`
 
 ---
 
@@ -146,12 +146,18 @@ Feature: M1-7, the lifecycle is held by the database
 
     # The M1-7 plan lists every locked column; each one is a row here.
     Examples:
-      | column       |
-      | type         |
-      | action       |
-      | params       |
-      | requester    |
-      | on_behalf_of |
+      | column                  |
+      | tenant_id               |
+      | id                      |
+      | requester_kind          |
+      | requester_id            |
+      | type                    |
+      | action                  |
+      | params                  |
+      | on_behalf_of            |
+      | reason                  |
+      | execution_authorized_by |
+      | created_at              |
 
   Scenario: The app role can't change the transitions table
     When the app role inserts, updates or deletes a row of request_transitions
@@ -195,5 +201,5 @@ Feature: M1-7, the lifecycle is held by the database
 2. Versions of `pg`, node-pg-migrate and the Postgres image, rechecked against their official pages in the M1-5 plan. The M1 plan picked Postgres 18 on October 4, when 19 was due.
 3. CI's database password: a throwaway value in the workflow, never a GitHub secret. The M1-5 plan checks that gitleaks does not flag it.
 4. Whether `gitleaks dir .` reads the gitignored `.env`. Tested with a dummy value in the M1-5 build; logged as a Gap for fix day 2.
-5. Whether Escalate and Circle back are a `pending -> pending` move in the table or no state change at all. The M1-7 plan picks one, and its test covers it.
-6. The M1 plan's "13 by 13 state pairs" was written against an older B2. B2 has 11 states today and 13 with decision 1; the M1-7 plan records the drift.
+5. Whether Escalate and Circle back are a `pending -> pending` move in the table or no state change at all. The M1-7 plan picks one, and its test covers it. Answered in the M1-7 plan (decision 2): a `pending -> pending` move.
+6. The M1 plan's "13 by 13 state pairs" was written against an older B2. B2 has 11 states today and 13 with decision 1; the M1-7 plan records the drift. Answered in the M1-7 plan (Found 2): 13 states and 17 moves, so 169 pairs.
