@@ -53,8 +53,9 @@ export const TRANSITIONS: readonly Move[] = Object.freeze([
   move('reverted', 'pending'),
 ]);
 
-// True only for a listed move. Anything that isn't a string is no move.
+// True only for a listed move. Compared strictly, so a value that isn't one
+// of the listed strings, such as an array or an object that turns into one,
+// is no move.
 export function isMove(from: unknown, to: unknown): boolean {
-  if (typeof from !== 'string' || typeof to !== 'string') return false;
   return TRANSITIONS.some(([a, b]) => a === from && b === to);
 }
