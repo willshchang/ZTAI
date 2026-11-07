@@ -14,14 +14,14 @@ ADR 0005 says the database refuses a lifecycle move that isn't allowed, a new re
 
 **How the execution was authorized.** `requests.execution_authorized_by` is set by the trigger on each move into `executing`: `policy` from `auto_approved`, `person` from `approved`. A move into `revoking` is refused unless it is `policy`, so a request a person approved, including one approved again after a revert, can't be revoked. The app can't write the column.
 
-**What the database checks**, each rule from anyone while its trigger is on, the owner included, and each also held by the app's grants:
+**What the database checks**, each rule from anyone while its trigger is on, the owner included. Four rules are also held by the app's grants; two are the triggers' alone, because the app may update the state and a grant can't tell one move from another (the M1-7 verifier's finding):
 
-| Code | Refuses | Grant that also holds it |
+| Code | Refuses | Also held by the grants? |
 |---|---|---|
-| `ZT003` | A move that isn't in `request_transitions`, the same-state ones included; a move into `executing` from anything but an approval, even if the table held it | UPDATE on `state` only |
+| `ZT003` | A move that isn't in `request_transitions`, the same-state ones included; a move into `executing` from anything but an approval, even if the table held it | No: UPDATE on `state` lets the app write any state |
 | `ZT004` | A new request that doesn't start as `received`, or that sets the execution column | INSERT on what was asked only |
 | `ZT005` | A change to any column but `state`: the new row with the old state put back must equal the old row, so a column added later is locked the day it is added | UPDATE on `state` only |
-| `ZT006` | A move into `revoking` when the execution wasn't `policy` | The app can't write the column |
+| `ZT006` | A move into `revoking` when the execution wasn't `policy` | No: the app may write `revoking`; it can't write the execution column, so it can't make a person's execution look like policy's |
 | `ZT007` | A request deleted or truncated | No DELETE or TRUNCATE |
 | `ZT008` | Any change to `request_transitions` | SELECT only |
 
@@ -35,7 +35,7 @@ The column checks mirror the validator where SQL can say it: the id rule, the na
 
 ## Consequences
 
-- A bug in the engine can't skip a state, rewrite a request, revoke a person's approval, or show a failed undo as done, and a grant widened by mistake still can't.
+- A bug in the engine can't skip a state, rewrite a request, revoke a person's approval, or show a failed undo as done, and a grant widened by mistake still can't. With the trigger off, the moves and the Revoke rule have no second layer.
 - A later migration that changes `requests` or `request_transitions` turns the trigger off and on in its own transaction. A new column is locked unless that migration replaces `requests_move()` to let it change, and says at which move.
 - The owner and any superuser can turn the triggers off; the record's events are the evidence (ADR 0005, registry #29 P-64).
 - The lifecycle is written twice, in the table and in `states.ts`; `engine/test/db/lifecycle.test.ts` compares the two.

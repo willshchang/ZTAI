@@ -11,10 +11,12 @@
 -- - a Revoke of an execution a person authorized (ZT006),
 -- - a request deleted or truncated (ZT007),
 -- - any change to request_transitions (ZT008).
--- Each is ZTAI's own code, which the store logs as lifecycle.integrity. Each
--- rule is also held by the app's grants, so a widened grant still can't break
--- it. The owner can turn a trigger off; a migration that must change these
--- tables turns it off and on in its own transaction (ADR 0013).
+-- Each is ZTAI's own code, which the store logs as lifecycle.integrity. The
+-- app's grants hold ZT004, ZT005, ZT007 and ZT008 as well, so a widened grant
+-- still meets the trigger. ZT003 and ZT006 are the triggers' alone: the app
+-- may update the state, so the grant can't tell one move from another. The
+-- owner can turn a trigger off; a migration that must change these tables
+-- turns it off and on in its own transaction (ADR 0013).
 --
 -- The app's grants go to the group role ztai_app_group (ADR 0010).
 --

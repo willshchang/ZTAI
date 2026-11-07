@@ -220,6 +220,7 @@ async function twoMovesAtOnce(held: TestStore, id: string, first: State, second:
 function assertLifecycleRefusal(refused: unknown, lines: TestStore['lines'], code: string): void {
   assert.ok(refused instanceof StoreRefused, `refused with ${code}`);
   assert.deepEqual([refused.code, refused.integrity], [code, true]);
+  assert.match(refused.ref, /^[0-9a-f]{16}$/, 'a reference id');
   assert.deepEqual(lines.at(-1), { event: 'lifecycle.integrity', ref: refused.ref, code });
 }
 
@@ -255,6 +256,9 @@ test('with the app role\'s default set to repeatable read, two moves at once sti
       return made;
     });
     assertLifecycleRefusal(await twoMovesAtOnce(held, id, 'approved', 'declined'), held.lines, 'ZT003');
+    assertLifecycleRefusal(await twoMovesAtOnce(held, id, 'executing', 'executing'), held.lines, 'ZT003');
+    assert.deepEqual(await asApp((client) => readRequest(client, id)), { state: 'executing', execution_authorized_by: 'person' });
+    assert.deepEqual(held.alerts, []);
   } finally {
     await held.store.end();
     await withClient(database.adminUrl, (client) => client.query(`${role} RESET default_transaction_isolation`));
