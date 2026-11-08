@@ -2,8 +2,11 @@
 -- E18).
 --
 -- request_transitions holds the moves B2 allows, the same for every tenant.
--- requests holds what was asked, its state, and how its execution was
--- authorized. The database, not only the engine, refuses:
+-- requests holds what was asked, its state, and which path led to its
+-- execution (from auto_approved or from approved). The database holds which
+-- moves exist, not who chose them: no decision or policy result is checked
+-- behind a move into auto_approved or approved (review R1-1 of #29; M1-8 and
+-- M1-9). The database, not only the engine, refuses:
 -- - a move that isn't in request_transitions (ZT003),
 -- - a new request that doesn't start as received, or that names an execution
 --   (ZT004),

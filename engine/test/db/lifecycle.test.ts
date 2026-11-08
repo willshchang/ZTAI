@@ -43,11 +43,21 @@ test('only the B2 moves pass: all 169 pairs of the 13 states, tried as the app',
         assert.equal((await readRequest(client, id)).state, from, `walked to ${from}`);
         for (const to of STATES) {
           await client.query('SAVEPOINT pair');
-          const got = await outcome(moveTo(client, id, to));
+          let rows: number | null = null;
+          const got = await outcome(moveTo(client, id, to).then((result) => {
+            rows = result.rowCount;
+          }));
+          // An allowed move must land: one row, and the state read back is
+          // the target (review R1-2 of #29). A trigger that returned NULL
+          // would skip the row with no error.
+          const landed = got.code === 'ok' ? (await readRequest(client, id)).state : undefined;
           await client.query('ROLLBACK TO SAVEPOINT pair');
           const expected = isMove(from, to) ? 'ok' : 'ZT003';
           assert.equal(got.code, expected, `${from} -> ${to}`);
-          if (got.code === 'ok') seen.push(`${from} -> ${to}`);
+          if (got.code === 'ok') {
+            assert.deepEqual([rows, landed], [1, to], `${from} -> ${to} landed`);
+            seen.push(`${from} -> ${to}`);
+          }
         }
       }
     } finally {
@@ -322,4 +332,38 @@ test('the record\'s link: an event names a stored request of its own tenant, or 
   } finally {
     await app.store.end();
   }
+  // The store keeps no constraint name, so the refusal is read on a plain
+  // client: it is the link, not another key (review R1-6 of #29).
+  const id = await asApp((client) => addRequest(client));
+  for (const [tenantId, requestId] of [[TENANT, 'no-such-request'], ['tenant-other', id]] as const) {
+    const got = await asApp(async (client) => {
+      await client.query('BEGIN');
+      try {
+        return await outcome(appendEvent({ query: (text, values) => client.query(text, [...values]) }, { tenantId, eventType: 'test.recorded', requestId, at: AT, payload: { n: 2 } }));
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+    assert.deepEqual([got.code, got.constraint], ['23503', 'record_chain_request'], `${tenantId} ${requestId}`);
+  }
+});
+
+// 0004's comment: an append's key-share lock on the request it names doesn't
+// hold up a move of that request (review R1-7 of #29).
+test('an open append that names a request doesn\'t hold up a move of it', async () => {
+  const id = await asApp((client) => addRequest(client));
+  await asApp(async (holder) => {
+    await holder.query('BEGIN');
+    try {
+      await appendEvent({ query: (text, values) => holder.query(text, [...values]) }, { tenantId: TENANT, eventType: 'test.recorded', requestId: id, at: AT, payload: { n: 3 } });
+      await asApp(async (mover) => {
+        await mover.query("SET statement_timeout = '2s'");
+        const result = await moveTo(mover, id, 'pending');
+        assert.equal(result.rowCount, 1, 'the move went through while the append was open');
+      });
+    } finally {
+      await holder.query('ROLLBACK');
+    }
+  });
+  assert.equal((await asApp((client) => readRequest(client, id))).state, 'pending');
 });

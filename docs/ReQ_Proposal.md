@@ -374,10 +374,13 @@ stateDiagram-v2
   a new one. If the opposite action's retries are used up, the request is
   `revoke_failed`, never shown as `reverted`; another try goes back to
   `revoking`, and a failed undo files a friction report and raises a security
-  alert (M2). The database holds "auto-approvals only": the move into
-  `executing` records whether policy or a person authorized it, and a move
-  into `revoking` is refused unless it was policy, so a request a person
-  approved, even after a revert, can't be revoked (ADR 0013).
+  alert (M2). The database holds "auto-approvals only" by path: the move
+  into `executing` records whether it came from `auto_approved` or
+  `approved`, and a move into `revoking` is refused unless it came from
+  `auto_approved`, so a request that went through `approved`, even after a
+  revert, can't be revoked (ADR 0013). That a decision or a policy result
+  stands behind those moves is checked from intake (M1-8) and decisions
+  (M1-9).
 - **New requests** always start as `received`; the database refuses any
   other starting state. What was asked (type, action, parameters, requester,
   on behalf of) can't be changed after it is stored.
@@ -397,7 +400,7 @@ which is the same for every tenant.
 
 | Table | Holds |
 |---|---|
-| `requests` | Type, action, canonical parameters, requester, on behalf of, reason, state, how its execution was authorized (policy or person), tier, rule and policy version, expiry |
+| `requests` | Type, action, canonical parameters, requester, on behalf of, reason, state, which path led to its execution (policy or person), tier, rule and policy version, expiry |
 | `decisions` | Each human or policy action: who, which action (approve, decline, escalate, circle back, revoke), note, time |
 | `approvals` | Fingerprint of what was approved, expires at, used at (single use) |
 | `executions` | The outbox: what to run, attempts, result, read-back after |
@@ -777,8 +780,8 @@ ReQ as the inbox in front of them.
 - **November 7, 2026: the lifecycle held by the database (M1-7, #29).** B2:
   a Revoke is `revoking`, then `reverted` or `revoke_failed`, and a failed
   undo is never shown as done; "auto-approvals only" is held by the database
-  through how the execution was authorized, so a re-approved request can't
-  be revoked. B3: `requests` records how its execution was authorized, and
+  through the path to the execution, so a re-approved request can't be
+  revoked. B3: `requests` records which path led to its execution, and
   `request_transitions` holds no `tenant_id`.
 - **October 26, 2026 (fix day 1):** B1's milestones in plain ASCII;
   `docs/plans/` formatted in the A5 lede.

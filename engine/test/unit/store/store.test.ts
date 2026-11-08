@@ -15,7 +15,7 @@ import pg from 'pg';
 import { createOutageWatch } from '../../../src/outage/outage.ts';
 import type { LogLine, OutageAlert } from '../../../src/outage/outage.ts';
 import { pgVariables, pgVariablesReason } from '../../../src/store/environment.ts';
-import { StoreConfigError, StoreUnavailable, classify, createStore } from '../../../src/store/store.ts';
+import { StoreConfigError, StoreUnavailable, classify, createStore, integrityEvent } from '../../../src/store/store.ts';
 import type { ConnectionParts } from '../../../src/store/store.ts';
 
 const MARKER = 'MARKERpw12345';
@@ -63,6 +63,16 @@ test('ZT001 to ZT008, and only those, are integrity refusals', () => {
     assert.deepEqual(classify(answered(code)), { kind: 'integrity', code }, code);
   }
   for (const code of ['ZT000', 'ZT009', 'ZT010', 'ZT00A']) assert.equal(classify(answered(code)).kind, 'refused', code);
+});
+
+// Review C-10 of #29: each integrity code has its event, and a code without
+// one throws instead of being logged as "undefined".
+test('each integrity code has its log event, and a code with none throws', () => {
+  for (const code of ['ZT001', 'ZT002']) assert.equal(integrityEvent(code), 'record.integrity', code);
+  for (const code of ['ZT003', 'ZT004', 'ZT005', 'ZT006', 'ZT007', 'ZT008']) assert.equal(integrityEvent(code), 'lifecycle.integrity', code);
+  for (const code of ['ZT009', '23503', 'toString', '__proto__']) {
+    assert.throws(() => integrityEvent(code), /no log event for the integrity code/, code);
+  }
 });
 
 test('a failure Postgres did not answer is an outage, with the Node code when there is one', () => {

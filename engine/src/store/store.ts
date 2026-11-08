@@ -141,6 +141,14 @@ const INTEGRITY_EVENTS: Readonly<Record<string, string>> = Object.freeze({
 });
 const INTEGRITY_CODES: readonly string[] = Object.freeze(Object.keys(INTEGRITY_EVENTS));
 
+// The event an integrity code is logged as. A code with no event is a bug in
+// this file, so it throws rather than log "undefined" (review C-10 of #29).
+export function integrityEvent(code: string): string {
+  const event = Object.hasOwn(INTEGRITY_EVENTS, code) ? INTEGRITY_EVENTS[code] : undefined;
+  if (typeof event !== 'string') throw new Error(`The store has no log event for the integrity code ${code}.`);
+  return event;
+}
+
 // A statement's failure, marked as the database's, so withTransaction can tell
 // it from an error the caller's own code threw.
 class DatabaseFailure extends Error {
@@ -266,7 +274,7 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
       outage.failed('database', ref);
       return new StoreUnavailable(ref);
     }
-    say({ event: kind === 'integrity' ? String(INTEGRITY_EVENTS[code]) : 'store.refused', ref, code });
+    say({ event: kind === 'integrity' ? integrityEvent(code) : 'store.refused', ref, code });
     return new StoreRefused(ref, code, kind === 'integrity');
   };
 

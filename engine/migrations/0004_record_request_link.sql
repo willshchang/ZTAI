@@ -9,8 +9,10 @@
 --
 -- Each append takes a key-share lock on the request it names. That lock
 -- conflicts only with FOR UPDATE, and a state change, which changes no key,
--- takes FOR NO KEY UPDATE, so an append never holds up a move (seen in the
--- M1-7 spike): https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+-- takes FOR NO KEY UPDATE, so an open append doesn't hold up a move of the
+-- request it names: https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+-- engine/test/db/lifecycle.test.ts fails if it does ("an open append that
+-- names a request doesn't hold up a move of it").
 
 ALTER TABLE record_chain
   ADD CONSTRAINT record_chain_request FOREIGN KEY (tenant_id, request_id) REFERENCES requests (tenant_id, id);

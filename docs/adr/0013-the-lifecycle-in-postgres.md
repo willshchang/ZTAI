@@ -12,7 +12,7 @@ ADR 0005 says the database refuses a lifecycle move that isn't allowed, a new re
 
 **States and moves.** 13 states, 17 moves, in `request_transitions` (`engine/migrations/0003_lifecycle.sql`) and in the engine's copy, `engine/src/lifecycle/states.ts`. A Revoke is `executed -> revoking`, then `revoking -> reverted` when the opposite action works, or `revoking -> revoke_failed` when its retries are used up; `revoke_failed -> revoking` is another try, and nothing moves from `revoke_failed` straight to `reverted`. Escalate and Circle back are `pending -> pending`. The table holds no `tenant_id`: B2 is the same for every tenant.
 
-**How the execution was authorized.** `requests.execution_authorized_by` is set by the trigger on each move into `executing`: `policy` from `auto_approved`, `person` from `approved`. A move into `revoking` is refused unless it is `policy`, so a request a person approved, including one approved again after a revert, can't be revoked. The app can't write the column.
+**Which path led to the execution.** `requests.execution_authorized_by` is set by the trigger on each move into `executing`: `policy` from `auto_approved`, `person` from `approved`. A move into `revoking` is refused unless it is `policy`, so a request that went through `approved`, including one approved again after a revert, can't be revoked. The app can't write the column. It records the path the request took, not who authorized it: the database checks which moves exist, not who chose them, so the app's login can move a request into `auto_approved` or `approved` with no policy result or decision behind it (review R1-1 of #29). Checking that evidence is a must-have for M1-8 and M1-9.
 
 **What the database checks**, each rule from anyone while its trigger is on, the owner included. Four rules are also held by the app's grants; two are the triggers' alone, because the app may update the state and a grant can't tell one move from another (the M1-7 verifier's finding):
 
@@ -35,7 +35,7 @@ The column checks mirror the validator where SQL can say it: the id rule, the na
 
 ## Consequences
 
-- A bug in the engine can't skip a state, rewrite a request, revoke a person's approval, or show a failed undo as done, and a grant widened by mistake still can't. With the trigger off, the moves and the Revoke rule have no second layer.
+- A bug in the engine can't skip a state, rewrite a request, revoke a request that went through `approved`, or show a failed undo as done, and a grant widened by mistake still can't. With the trigger off, the moves and the Revoke rule have no second layer.
 - A later migration that changes `requests` or `request_transitions` turns the trigger off and on in its own transaction. A new column is locked unless that migration replaces `requests_move()` to let it change, and says at which move.
 - The owner and any superuser can turn the triggers off; the record's events are the evidence (ADR 0005, registry #29 P-64).
 - The lifecycle is written twice, in the table and in `states.ts`; `engine/test/db/lifecycle.test.ts` compares the two.

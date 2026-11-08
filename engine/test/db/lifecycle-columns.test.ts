@@ -119,10 +119,13 @@ test('the column checks refuse what the engine\'s rules refuse, as the app', asy
     [{ tenantId: 'x'.repeat(256) }, 'requests_tenant_id_check'],
     [{ requesterKind: 'robot' }, 'requests_requester_kind_check'],
     [{ requesterId: `a${space}b` }, 'requests_requester_id_check'],
+    [{ requesterId: 'x'.repeat(256) }, 'requests_requester_id_check'],
     [{ type: 'Access' }, 'requests_type_check'],
     [{ type: 'a'.repeat(65) }, 'requests_type_check'],
     [{ action: 'add-member' }, 'requests_action_check'],
+    [{ action: 'a'.repeat(65) }, 'requests_action_check'],
     [{ onBehalfOf: `a${space}b` }, 'requests_on_behalf_of_check'],
+    [{ onBehalfOf: 'x'.repeat(256) }, 'requests_on_behalf_of_check'],
     [{ reason: '' }, 'requests_reason_check'],
     [{ reason: '  \t\n ' }, 'requests_reason_check'],
     [{ reason: 'x'.repeat(2001) }, 'requests_reason_check'],
@@ -148,6 +151,12 @@ test('the column checks refuse what the engine\'s rules refuse, as the app', asy
       { type: 'a'.repeat(64) },
       { tenantId: 'x'.repeat(255) },
       { onBehalfOf: 'person-1' },
+      { onBehalfOf: 'x'.repeat(255) },
+      { requesterId: 'x'.repeat(255) },
+      { action: 'a'.repeat(64) },
+      { requesterKind: 'agent' },
+      // Exactly 16384 bytes: the cap is at most, not under (review R1-3 of #29).
+      { params: `{"a":"${'x'.repeat(16376)}"}` },
       { params: '{}' },
       { params: '{"a":{"b":1,"b":2}}' },
     ] satisfies Array<Partial<Asked>>) {
@@ -163,6 +172,7 @@ test('with the triggers off, the owner still meets the checks on the state, the 
     ['requests_start', 'requests_state_check', `INSERT INTO requests (${all}, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'bogus')`, values],
     ['requests_start', 'requests_execution_authorized_by_check', `INSERT INTO requests (${all}, execution_authorized_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'robot')`, values],
     ['requests_start', 'requests_id_check', `INSERT INTO requests (${all}, id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'a b')`, values],
+    ['requests_start', 'requests_id_check', `INSERT INTO requests (${all}, id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, repeat('x', 256))`, values],
     ['requests_start', 'requests_pkey', `INSERT INTO requests (${all}, id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'same'), ($1, $2, $3, $4, $5, $6, $7, $8, 'same')`, values],
     ['request_transitions_no_change', 'request_transitions_from_state_check', "INSERT INTO request_transitions VALUES ('bogus', 'pending')", []],
     ['request_transitions_no_change', 'request_transitions_to_state_check', "INSERT INTO request_transitions VALUES ('pending', 'bogus')", []],
@@ -201,4 +211,27 @@ test('each function of the migration pins its search_path and runs as its caller
     assert.equal(row.definer, false, `${row.name}: runs as its caller`);
   }
   assert.equal(rows.find((row) => row.name === 'request_params_keys_once')?.volatility, 'i', 'the params check is immutable');
+});
+
+// Review C-4 of #29: exactly these triggers, by name, on the three tables.
+// Triggers fire in name order, so one added later could sort after
+// requests_move and change a column after its check; this fails by name the
+// day one is added. The foreign key's own triggers are internal and left out.
+test('the three tables have exactly the triggers the migrations make', async () => {
+  const rows = await asOwner(async (client) => (await client.query(
+    `SELECT c.relname::text AS table_name, t.tgname::text AS trigger_name
+     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('requests', 'request_transitions', 'record_chain') AND NOT t.tgisinternal`,
+  )).rows as Array<{ table_name: string; trigger_name: string }>);
+  assert.deepEqual(rows.map((row) => `${row.table_name}.${row.trigger_name}`).sort(), [
+    'record_chain.record_chain_link',
+    'record_chain.record_chain_no_change',
+    'record_chain.record_chain_no_truncate',
+    'request_transitions.request_transitions_no_change',
+    'request_transitions.request_transitions_no_truncate',
+    'requests.requests_move',
+    'requests.requests_no_delete',
+    'requests.requests_no_truncate',
+    'requests.requests_start',
+  ]);
 });
