@@ -3,7 +3,7 @@
 **Document Type:** Product Proposal (living document)  
 **Author:** Will Chang, Zero Trust AI Engineer  
 **Audience:** Will (owner), future collaborators  
-**Last Updated:** October 26, 2026  
+**Last Updated:** November 7, 2026  
 **Status:** **Mark 1.** Scope agreed for the first build. Earlier drafts (v0.1 to v0.3, renamed from iApprove) are Mark 0. Build method follows Anthropic's AI-native SDLC playbook (B9). Since Oct 3 the product core is the **ZTAI engine**; ReQ is its first app (A1, A10).
 
 **How to read this:** Part A is the product: the ZTAI engine, and what ReQ is and how it should feel. Part B is the Mark 1 build spec: exactly what gets built first, and how. Part C is everything designed for later. If Part B doesn't list it, Mark 1 doesn't build it.
@@ -350,7 +350,10 @@ stateDiagram-v2
     auto_approved --> executing
     executing --> executed
     executing --> failed: retries used up
-    executed --> reverted: Revoke (auto-approvals)
+    executed --> revoking: Revoke (auto-approvals)
+    revoking --> reverted: undone
+    revoking --> revoke_failed: retries used up
+    revoke_failed --> revoking: try again
     reverted --> pending: sent to a person
     blocked --> [*]
     declined --> [*]
@@ -367,7 +370,17 @@ stateDiagram-v2
   never silent; it notifies the approver.
 - **Revoke** (auto-approvals only in Mark 1) runs the opposite action
   (remove the member) through the same executor and sends the request back
-  to a person (`reverted`, then `pending`): the same request, not a new one.
+  to a person (`revoking`, `reverted`, then `pending`): the same request, not
+  a new one. If the opposite action's retries are used up, the request is
+  `revoke_failed`, never shown as `reverted`; another try goes back to
+  `revoking`, and a failed undo files a friction report and raises a security
+  alert (M2). The database holds "auto-approvals only" by path: the move
+  into `executing` records whether it came from `auto_approved` or
+  `approved`, and a move into `revoking` is refused unless it came from
+  `auto_approved`, so a request that went through `approved`, even after a
+  revert, can't be revoked (ADR 0013). That a decision or a policy result
+  stands behind those moves is checked from intake (M1-8) and decisions
+  (M1-9).
 - **New requests** always start as `received`; the database refuses any
   other starting state. What was asked (type, action, parameters, requester,
   on behalf of) can't be changed after it is stored.
@@ -382,11 +395,12 @@ stateDiagram-v2
 ## B3. Data model
 
 Every table carries `tenant_id` from day one, even though Mark 1 is
-single-tenant.
+single-tenant. The one exception is `request_transitions`: it holds B2,
+which is the same for every tenant.
 
 | Table | Holds |
 |---|---|
-| `requests` | Type, action, canonical parameters, requester, on behalf of, reason, state, tier, rule and policy version, expiry |
+| `requests` | Type, action, canonical parameters, requester, on behalf of, reason, state, which path led to its execution (policy or person), tier, rule and policy version, expiry |
 | `decisions` | Each human or policy action: who, which action (approve, decline, escalate, circle back, revoke), note, time |
 | `approvals` | Fingerprint of what was approved, expires at, used at (single use) |
 | `executions` | The outbox: what to run, attempts, result, read-back after |
@@ -763,6 +777,12 @@ ReQ as the inbox in front of them.
 
 ## Change log
 
+- **November 7, 2026: the lifecycle held by the database (M1-7, #29).** B2:
+  a Revoke is `revoking`, then `reverted` or `revoke_failed`, and a failed
+  undo is never shown as done; "auto-approvals only" is held by the database
+  through the path to the execution, so a re-approved request can't be
+  revoked. B3: `requests` records which path led to its execution, and
+  `request_transitions` holds no `tenant_id`.
 - **October 26, 2026 (fix day 1):** B1's milestones in plain ASCII;
   `docs/plans/` formatted in the A5 lede.
 - **October 26, 2026:** A5 and B2 diagrams fact-checked against the text. A5:

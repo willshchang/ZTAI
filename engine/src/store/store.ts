@@ -16,9 +16,10 @@
 //   It throws StoreUnavailable, logs store.unavailable and tells the outage
 //   watch, which raises one alert per outage (ADR 0012).
 // - A refusal: the database answered with any other code. It throws
-//   StoreRefused and logs store.refused. ZT001 and ZT002, ZTAI's own codes
-//   from the record's triggers, are logged as record.integrity (ADR 0011).
-//   No alert for either.
+//   StoreRefused and logs store.refused. ZTAI's own codes are logged by what
+//   refused: ZT001 and ZT002, from the record's triggers, as record.integrity
+//   (ADR 0011); ZT003 to ZT008, from the lifecycle's, as lifecycle.integrity
+//   (ADR 0013). No alert for any of them.
 // - An error from the caller's own code, not from a statement, goes back as it
 //   was, after the rollback, unless a statement had failed first: then the
 //   database's failure wins.
@@ -98,7 +99,8 @@ export class StoreRefused extends Error {
   override readonly name = 'StoreRefused';
   readonly ref: string;
   readonly code: string;
-  // True for ZT001 and ZT002, a record row refused by the database itself.
+  // True for ZTAI's own codes, ZT001 to ZT008: a record row or a request
+  // refused by the database itself.
   readonly integrity: boolean;
   constructor(ref: string, code: string, integrity: boolean) {
     super(`The database refused the change. Reference ${ref}.`);
@@ -124,7 +126,28 @@ const SQLSTATE = /^[0-9A-Z]{5}$/;
 // A code a Node error carries, such as ECONNREFUSED.
 const NODE_CODE = /^[A-Z][A-Z0-9_]{1,31}$/;
 const OUTAGE_CLASSES = ['08', '53', '57P', '58', 'XX'];
-const INTEGRITY_CODES = ['ZT001', 'ZT002'];
+// ZTAI's own codes, each with the event it is logged as: the record's
+// triggers (ADR 0011) and the lifecycle's, one per rule (ADR 0013). Exactly
+// these count; any other refusal is store.refused.
+const INTEGRITY_EVENTS: Readonly<Record<string, string>> = Object.freeze({
+  ZT001: 'record.integrity',
+  ZT002: 'record.integrity',
+  ZT003: 'lifecycle.integrity',
+  ZT004: 'lifecycle.integrity',
+  ZT005: 'lifecycle.integrity',
+  ZT006: 'lifecycle.integrity',
+  ZT007: 'lifecycle.integrity',
+  ZT008: 'lifecycle.integrity',
+});
+const INTEGRITY_CODES: readonly string[] = Object.freeze(Object.keys(INTEGRITY_EVENTS));
+
+// The event an integrity code is logged as. A code with no event is a bug in
+// this file, so it throws rather than log "undefined" (review C-10 of #29).
+export function integrityEvent(code: string): string {
+  const event = Object.hasOwn(INTEGRITY_EVENTS, code) ? INTEGRITY_EVENTS[code] : undefined;
+  if (typeof event !== 'string') throw new Error(`The store has no log event for the integrity code ${code}.`);
+  return event;
+}
 
 // A statement's failure, marked as the database's, so withTransaction can tell
 // it from an error the caller's own code threw.
@@ -251,7 +274,7 @@ export function createStore(parts: ConnectionParts, options: StoreOptions): Stor
       outage.failed('database', ref);
       return new StoreUnavailable(ref);
     }
-    say({ event: kind === 'integrity' ? 'record.integrity' : 'store.refused', ref, code });
+    say({ event: kind === 'integrity' ? integrityEvent(code) : 'store.refused', ref, code });
     return new StoreRefused(ref, code, kind === 'integrity');
   };
 

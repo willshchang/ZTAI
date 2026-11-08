@@ -19,3 +19,4 @@ One short file per big decision, in Michael Nygard's format: Title, Status, Cont
 | [0010](0010-app-grants-to-a-group-role.md) | The app's grants go to a group role | Accepted |
 | [0011](0011-the-record-in-postgres.md) | The decision record in Postgres | Accepted |
 | [0012](0012-database-outage-alert.md) | The database outage alert | Accepted |
+| [0013](0013-the-lifecycle-in-postgres.md) | The request lifecycle in Postgres | Accepted |

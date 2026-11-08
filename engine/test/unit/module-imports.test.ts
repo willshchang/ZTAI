@@ -31,6 +31,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   'outage': [],
   'store': ['outage'],
   'record': ['canonical', 'name-rules'],
+  'lifecycle': [],
   'index.ts': [],
 };
 
