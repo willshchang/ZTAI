@@ -6722,7 +6722,7 @@ export const MUTATIONS: readonly Mutation[] = [
     file: "engine/migrations/0003_lifecycle.sql",
     what: "lifecycle checks: requester_id may be 256 characters (R1-4)",
     find: "CHECK (requester_id ~ '^[!-~]{1,255}$')",
-    replace: "CHECK (requester_id ~ '^[!-~]{1,256}$')",
+    replace: "CHECK (requester_id ~ '^[!-~]{1,255}[!-~]?$')",
     suite: "db",
   },
   {
@@ -6730,7 +6730,7 @@ export const MUTATIONS: readonly Mutation[] = [
     file: "engine/migrations/0003_lifecycle.sql",
     what: "lifecycle checks: on_behalf_of may be 256 characters (R1-4)",
     find: "CHECK (on_behalf_of ~ '^[!-~]{1,255}$')",
-    replace: "CHECK (on_behalf_of ~ '^[!-~]{1,256}$')",
+    replace: "CHECK (on_behalf_of ~ '^[!-~]{1,255}[!-~]?$')",
     suite: "db",
   },
   {
@@ -6746,7 +6746,7 @@ export const MUTATIONS: readonly Mutation[] = [
     file: "engine/migrations/0003_lifecycle.sql",
     what: "lifecycle checks: id may be 256 characters (R1-4)",
     find: "CHECK (id ~ '^[!-~]{1,255}$')",
-    replace: "CHECK (id ~ '^[!-~]{1,256}$')",
+    replace: "CHECK (id ~ '^[!-~]{1,255}[!-~]?$')",
     suite: "db",
   },
   {
