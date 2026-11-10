@@ -15,9 +15,30 @@ and **how you can check the control yourself**: a test you can run, a
 file you can read, or a check that runs in CI.
 
 Each section opens with an index of its threats (number, threat, OWASP
-and status). The full entry for each threat follows the index, with the
-OWASP mapping, where it can hit, the control, the status in full, and
-how to check it.
+and status). The full entry for each threat follows the index, always in
+this shape and this order:
+
+- **Threat:** one line.
+- **OWASP** and **Where:** the mapping, and where it can hit.
+- **Control:** what holds.
+- **Status:** one word from the table below, then three bullets:
+  - **Built:** each control in place, with the test that fails if it breaks.
+  - **Missing:** what is not built or not tested yet, with its registry row or milestone where it has one.
+  - **Limits:** what is accepted, and why.
+- **Check it:** the commands and files.
+- **History:** links to the sections of the review records (`docs/reviews/`) that hold the row's live-check stories, or None.
+
+A bullet with nothing to say says None. A row's status word is the first
+word of its line in the index; the index may add the milestone in
+parentheses.
+
+**Stories go to History.** A date in running text marks a story: what
+was seen, run or installed on a day. It lives in the review record of
+the PR it came from, and the row's History links there. A date inside
+parentheses cites when one fact was measured, and stays with that fact.
+`engine/test/unit/threat-model-format.test.ts` fails, naming the row,
+when a row breaks any of this. It can't see a story written inside
+parentheses, or one with no date; review reads for those.
 
 This file was first written in M0, before any engine or app code. Each
 row is updated in the same PR that builds its control,
@@ -36,6 +57,10 @@ The status is deliberately plain:
 | **Gap** | Known and not solved yet. Listed so nobody assumes it is |
 | **Planned (M0 to M4)** | In Mark 1 scope, not built yet. The milestone says when. M1 is the engine core; M1b is the API and sign-in |
 | **Later** | Designed for after Mark 1 (Mark 1.1 or beyond). Not protected today |
+
+From strongest to weakest: Built, Partial, Manual, Planned, Later, Gap.
+The NIST table below gives each tenet the weakest word of the rows it
+rests on, in this order.
 
 Where a threat matches one, it is mapped to the
 [OWASP Top 10 for LLM Applications (2025)](https://genai.owasp.org/initiatives/top-10-for-llm-and-genai/)
@@ -64,6 +89,33 @@ The parts and trust boundaries are described in the proposal
 | Agent identities | Each agent asks under its own identity. A borrowed one hides who asked |
 | Policy code | Whoever changes policy changes who may approve what |
 | The repo and pipeline | Code reaches Azure from `main` only, so `main` and CI are part of the trust chain |
+
+---
+
+## NIST agent identity tenets
+
+On October 27, 2026, NIST published ten
+[design tenets for agent identity management systems](https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems).
+Each tenet below has its exact name from that page, the threat rows it
+rests on, and the engine's status: the weakest status of those rows, in
+the order under "How to read this". The table adds no threat row.
+
+| Tenet | Status | Rows |
+|---|---|---|
+| 01 Distinct Agent Identification | Partial | [E7](#e7-agent-impersonation) |
+| 02 Agent Linking, Delegation & Attenuation | Partial | [E7](#e7-agent-impersonation), [E13](#e13-a-requester-claims-to-act-for-someone-else) |
+| 03 Least & Zero Standing Privilege | Planned | [P2](#p2-approving-your-own-request-or-your-own-agents), [E4](#e4-an-executor-with-too-much-reach) |
+| 04 Short-Lived, Dynamic & Revocable Authorization | Planned | [E1](#e1-an-approval-reused-for-a-different-action), [E6](#e6-silent-auto-approvals), [E10](#e10-misuse-of-the-kill-switch) |
+| 05 Human-in-the-Loop Triggers | Planned | [P1](#p1-approver-sees-or-decides-requests-they-shouldnt), [P3](#p3-a-requests-text-misleads-the-approver), [P8](#p8-push-bombing-an-approver-into-a-tired-yes), [P9](#p9-approval-fatigue-in-general) |
+| 06 Mandates and Constraints | Partial | [P3](#p3-a-requests-text-misleads-the-approver), [E7](#e7-agent-impersonation) |
+| 07 Architectural Separation of Policy from Reasoning | Partial | [E8](#e8-a-model-decides) |
+| 08 Deterministic Access Decisions | Partial | [E8](#e8-a-model-decides) |
+| 09 Continuous Monitoring | Planned | [P8](#p8-push-bombing-an-approver-into-a-tired-yes), [E11](#e11-friction-reports-misused), [E14](#e14-a-known-agent-is-turned-against-a-tenant-owner) |
+| 10 Immutable Evidence | Later | [E2](#e2-someone-edits-the-record-after-the-fact), [E3](#e3-the-chain-itself-is-rewritten-from-the-database) |
+
+No row covers two parts of these tenets yet: the signed mandates of
+tenet 06 (nothing in the engine signs a request or a request type), and
+the detection of unusual behaviour in tenet 09.
 
 ---
 
@@ -759,6 +811,7 @@ The parts and trust boundaries are described in the proposal
 | OWASP Top 10 for Agentic Applications | https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/ |
 | OWASP Top 10 for Agentic Applications 2026, the document (PDF download) | https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/ |
 | NIST SP 800-207 Zero Trust Architecture | https://csrc.nist.gov/pubs/sp/800/207/final |
+| NIST: Design Tenets for Agent Identity Management Systems (October 27, 2026) | https://www.nist.gov/blogs/cybersecurity-insights/design-tenets-agent-identity-management-systems |
 | PostgreSQL: privileges | https://www.postgresql.org/docs/current/ddl-priv.html |
 | PostgreSQL: GRANT (column privileges) | https://www.postgresql.org/docs/current/sql-grant.html |
 | PostgreSQL: role attributes (superuser status) | https://www.postgresql.org/docs/current/role-attributes.html |
