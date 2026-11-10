@@ -3,7 +3,7 @@
 **Author:** Will Chang  
 **Status:** ready  
 **Date:** November 8, 2026  
-**Plan:** added once it exists
+**Plan:** `docs/plans/2026-11-08-threat-model-structure.md`
 
 ---
 
