@@ -162,50 +162,52 @@ The test on the real file asserts no problems and at least 46 rows. Each check a
 
 ## Sweep entries
 
-New letter Q (unused). Each breaks one check in the test file; the named case must fail.
+New letter Q (unused). Each breaks one check in the test file; the named case must fail. The final list, as built (29 entries; see the drift section):
 
-| ID | Breaks | Caught by |
+| ID | Breaks | Caught by (the first failing test in the sweep run) |
 |---|---|---|
-| Q1 | fields compared as a set, so order passes | two fields swapped |
-| Q2 | a missing field passes | a field missing |
-| Q3 | a stray line passes | a line that is not a field |
-| Q4 | the bullet check is off | Built not under Status |
-| Q5 | the bullet check is one way only | Check it under Status |
-| Q6 | an empty field passes | an empty field |
-| Q7 | any status word passes | a word outside the six |
-| Q8 | the row's word is not compared with its index line | a status that differs from its index |
-| Q9 | a row with no index line passes | the index line removed |
-| Q10 | an index line with no row passes | an extra index line |
-| Q11 | an index link to the wrong place passes | a wrong anchor |
-| Q12 | ISO dates are never found | a dated story in a Status bullet |
-| Q13 | only Status bullets are searched | a dated story in Control, and in Threat |
-| Q14 | month names are never found | "November 9" in a bullet |
-| Q15 | parentheses are not removed first | the real file (B1's citation) and a dated citation |
-| Q16 | a date inside a name counts | a dated file name in a code span |
-| Q17 | History is searched too | the real file (History's dates) |
-| Q18 | History may hold any text | History that is not None or links |
-| Q19 | a link to a missing record passes | a link to `PR-999.md` |
-| Q20 | a link to a missing section passes | a link to a section that isn't there |
-| Q21 | NIST's names are not checked | a renamed tenet |
-| Q22 | a tenet weaker than its rows passes | a tenet set to Gap |
-| Q23 | a tenet's status is not compared at all | a tenet set to Partial over a Later row |
-| Q24 | a cited row that doesn't exist is skipped | a tenet citing E99 |
-| Q25 | a tenet's link to the wrong heading passes | a wrong anchor in the table |
-| Q26 | the order for "weakest" swaps Partial and Manual | the order case |
-| Q27 | the anchor rule keeps punctuation | the anchor case, and the real file |
+| Q1 | fields compared as a set, so their order passes | a row with two fields in the wrong order is named |
+| Q2 | a missing field passes | a row with a field missing is named |
+| Q3 | a line in a row that is not a field passes | a line in a row that is not a field is named |
+| Q4 | Built, Missing or Limits may stand outside Status | Built, Missing or Limits outside Status is named, and so is another field under it |
+| Q5 | another field may stand under Status | the same |
+| Q6 | an empty field passes | an empty field is named |
+| Q7 | any status passes, not only one of the six words | a status that is not exactly one of the six words is named |
+| Q8 | a row's status word is not compared with its index line | the same, and a status word that differs from its index line is named |
+| Q9 | a row with no index line passes | a row with no index line, or two, is named |
+| Q10 | a row with two index lines passes | the same |
+| Q11 | an index line with no row passes | an index line with no row is named |
+| Q12 | an index line may lead somewhere other than its row | an index line that does not lead to its row is named |
+| Q13 | the story rule never finds an ISO date | a dated story in a Status bullet is named |
+| Q14 | the story rule reads the Status bullets only | a dated story in Control or in Threat is named |
+| Q15 | the story rule never finds a date written with its month's name | a date written with the name of its month is named |
+| Q16 | the story rule reads inside parentheses | the real file (B1, B3 and B16's citations) |
+| Q17 | the story rule counts a date inside a file name | a date in parentheses and a dated file name are not stories |
+| Q18 | the story rule reads History too | the real file (History's dates) |
+| Q19 | History may hold any text | History that is not None or links to review records is named |
+| Q20 | a History link to a record that does not exist passes | a History link to a record or a section that does not exist is named |
+| Q21 | a History link to a section that does not exist passes | the same |
+| Q22 | the NIST table's names are not checked | a tenet that is missing or not named as NIST names it is named |
+| Q23 | a tenet may be weaker than the weakest of its rows | a tenet whose status is not the weakest of its rows is named, stronger or weaker |
+| Q24 | a tenet's status is not compared with its rows | the same |
+| Q25 | a tenet citing a row that does not exist passes | a tenet that cites a row that does not exist is named |
+| Q26 | a tenet's link may lead somewhere other than its row | a tenet's link that does not lead to its row is named |
+| Q27 | the order for the weakest word swaps Partial and Manual | the order case (and the status message, which lists the words in order) |
+| Q28 | an anchor keeps the heading's punctuation | the real file, and the anchor case |
+| Q29 | a threat model with no NIST section passes | a threat model with no NIST section is named |
 
-The exact find texts are fixed when the test is written; the sweep list's own test holds each one to exactly one match. `CLAUDE.md`'s count (872) grows by the number added.
+The sweep list's own test holds each find text to exactly one match. `CLAUDE.md`'s count goes from 872 to 901.
 
 ## Files
 
 - `docs/THREAT_MODEL.md`: every row reshaped; "How to read this"; the NIST section; one reference
 - `docs/reviews/PR-13.md`, `PR-14.md`, `PR-26.md`, `PR-28.md`: the new last section, Last Updated, change log
 - `engine/test/unit/threat-model-format.test.ts`: new
-- `engine/sweep/mutations.ts`: Q1 to Q27
+- `engine/sweep/mutations.ts`: Q1 to Q29
 - `engine/sweep/judge.ts`: five lines in `EXTRA_FILES`
 - `intent/threat-model-structure.md`: the Plan line only
 - `docs/plans/2026-11-08-threat-model-structure.md`: this plan, with a drift section filled during the build
-- `CLAUDE.md`: the sweep count
+- `CLAUDE.md`: the sweep count, and one Conventions line (drift section)
 
 ## Build order (commits)
 
@@ -219,7 +221,7 @@ The exact find texts are fixed when the test is written; the sweep list's own te
 ## Verification
 
 - `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:hooks`, with counts.
-- `npm run sweep -- Q1 ... Q27`, every entry caught by a fixed test, on a clean tree, with its table.
+- `npm run sweep -- Q1 ... Q29`, every entry caught by a fixed test, on a clean tree, with its table.
 - **The proof script**, separate from the one that writes the rows, run against `main`'s threat model and records: every sentence of every row's old Threat, Control and Status is found word for word (bold marks and the dropped labels aside) in the same row's new fields or in that row's new record section; every sentence in a new row or record section is found in that row's old text, apart from None; OWASP, Where and Check it are unchanged; every status word and every index line is unchanged. It lists each moved sentence with its home, and the Missing sentences that have no registry row or milestone. The script and its output go in the handoff.
 - gitleaks: `gitleaks git --redact` and `gitleaks dir . --redact`, before the push.
 - CI green on the last commit (`gh pr checks`).
@@ -243,7 +245,21 @@ The exact find texts are fixed when the test is written; the sweep list's own te
 | #32 P-75 | Docs | Nit | Lab | Control Panel and docs | Docs | The Lab's engine column gives tenets 01 and 10 as Planned; the engine's table gives Partial (E7) and Later (E3) (Found 9) | Align the Lab's column at its next update | The Lab's next docs PR |
 | #32 P-76 | Docs | Nit | Docs | Review and registry | Docs | The registry's Last Updated reads November 10, 2026; it was copied on November 9 (Found 11) | Fix in the next registry update | The next registry update |
 | #32 P-77 | Gap | Nit | Workshop | Mutation sweep | Workshop | `EXTRA_FILES` must list each record a History link names; a new link to a new record fails the sweep's baseline until it is added | Accept: it fails loudly, not silently | Closed by design, if Will agrees |
+| #32 P-78 | Docs | Low | Docs | Repo layout and ADRs | Docs | 13 Missing sentences name no registry row, milestone or row: P12, E2, E17 (2), E18, B3 (2), B4, B5, B13 (3), B14 (found by the proof script) | Give each a registry row, or move it to Limits where it is accepted, in new words | Fix day 2, part 2 |
+| #32 P-79 | Docs | Nit | Docs | Review and registry | Docs | `docs/reviews/README.md` section 2 doesn't name the new last section a record can hold, "Stories moved from the threat model". It is the reviewer's file, so this PR doesn't edit it | The reviewer adds one line to section 2 | The next registry update |
 
 ## Drift from the plan
 
-Recorded here as the build goes.
+- **29 Q entries, not 27.** Writing the test added two checks the plan's list didn't have: a row with two index lines (Q10) and a threat model with no NIST section (Q29). The sweep table above is the final one; from Q10 on, the numbers moved.
+- **The proof script's first run reported two false failures,** B6 and B8. Their whole old status was the word "Manual", which now sits on the Status line, and the script searched only the other fields. It now searches the Status line too. Then, to show it can fail: with one word changed in P2's Built and one moved sentence dropped from `PR-14.md`, it failed on both, in both directions; the generator restored the files and it passed again.
+- **`CLAUDE.md` gains one Conventions line** besides the count: every row keeps one shape, a story goes to its PR's record, and a History link to a new record needs that file in `EXTRA_FILES`. The plan named the count only.
+- **The index message** reads "the index line's word is Planned, the row's status is Partial", so a status with more than the word ("Planned (M3)") reads clearly too.
+- **Missing sentences with no registry row or milestone:** the proof script lists 13 (Item P-78).
+
+## Results
+
+- Commits: `45470b5` (the registry, by hash), `552ce81` (the intent, by hash), `afb537a` (this plan), `f36d5ec` (the rows and the stories), `94f2731` (How to read this and the NIST table), `1be5613` (the test, `EXTRA_FILES`, Q1 to Q29), then this commit.
+- `npm run typecheck` and `npm run lint`: clean. `npm test`: 595 tests, 595 pass, 0 fail, 0 skipped (24 of them new). `npm run test:hooks`: 244 tests, 243 pass, 0 fail, 1 skipped (the Windows-only case, a folder with no read access, proven on Linux in CI). Windows 11, Node 24.
+- Sweep of `1be5613`, Q1 to Q29: 29 caught by a fixed test, 0 by property tests only, 0 survived, 0 slow; the engine tests' baseline run took 4.2 seconds.
+- The proof script: 46 rows, 489 old sentences, every one found; 36 of them in the records; 565 new sentences checked, every one from the row's old text or None; no index line, OWASP, Where, Check it or status word changed; outside the rows, only the replaced sentence of "How to read this" (3 lines) left the file.
+- gitleaks and CI: in the PR body and the handoff.
