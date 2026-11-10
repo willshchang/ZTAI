@@ -5,14 +5,14 @@
 **Topic:** the eZTrust Engine (ZTAI) and the Workshop around it  
 **Owner:** the reviewer chat (Claude) drafts each update; Claude Code copies it in by hash; Will decides and merges  
 **Source or copy:** source in this repo  
-**Last Updated:** November 8, 2026 (M1-7 (#29), review round 2)  
+**Last Updated:** November 10, 2026 (before the threat model structure PR)  
 **Related:** `docs/reviews/README.md` (the rules), `docs/reviews/PR-<number>.md` (the record each issue comes from), `docs/THREAT_MODEL.md`
 
 ---
 
 ## Fix day
 
-Fix day 1 was PR #24 (Oct 26): it closed every open row whose When was the fix day. The count restarted with #24: M1-5 (#26) is 1, M1-6 (#28) is 2, M1-7 (#29) is 3, and the 4th PR after #24 (dependency updates don't count) is fix day 2. It works through the open issues below whose When is the fix day, oldest first.
+Fix day 1 was PR #24 (Oct 26): it closed every open row whose When was the fix day. The count restarted with #24: M1-5 (#26) is 1, M1-6 (#28) is 2, M1-7 (#29) is 3, and the 4th PR after #24 (dependency updates don't count) is fix day 2. It works through the open issues below whose When is the fix day, oldest first. Fix day 2 is two PRs (Will, Nov 8): the threat model structure PR, which settles #26 F-2, then a second PR for the other fix-day rows.
 
 ## Open
 
@@ -31,7 +31,7 @@ Fix day 1 was PR #24 (Oct 26): it closed every open row whose When was the fix d
 | #24 P-29 | Hardening | Low | Workshop | Cleaner and QA checks | Workshop | `source-ascii`, `purity` and `type-imports` read `.ts` files only; in `engine/test` and `engine/sweep` a `.mjs` or `.mts` file is not checked for hidden characters (the import scan now covers `engine/src`) | Parked: widen `source-ascii` to every file in its folders, with a sample case and a sweep entry | Fix day | Open |
 | #24 P-30 | Gap | Low | Engine | Repo layout and ADRs | Workshop | The import scan skips a symbolic link inside a folder of `engine/src` (`Dirent.isFile()` is false for a link); not tried | Parked: report anything inside a folder that is neither a folder nor a `.ts` file | Guard hardening PR or fix day | Open |
 | #26 R1-2 | Hardening | Low | Workshop | CI | Workshop | `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` are not on CI's guard list, though Compose reads them. A test still fails if one appears at the repo root (`compose.test.ts`) | Parked: the test holds the root; widen the list with those names and the override names | Fix day 2 | Open |
-| #26 F-2 | Docs | Low | Docs | Repo layout and ADRs | Docs | Threat rows B3, B10, B12 and B14 hold long live-check narratives in their Status, which makes their rules hard to find | Parked: keep Control, Status, Limits and Check it short, move the narratives to the review records they came from and link them; cut no rule | Fix day 2, after the first architecture day | Open |
+| #26 F-2 | Docs | Low | Docs | Repo layout and ADRs | Docs | Threat rows B3, B10, B12 and B14 hold long live-check narratives in their Status, which makes their rules hard to find | Parked: keep Control, Status, Limits and Check it short, move the narratives to the review records they came from and link them; cut no rule. Moved to the threat model structure PR, the first part of fix day 2 (Will, Nov 8) | The threat model structure PR | Open |
 | #26 P-34 | Gap | Low | Workshop | Guards | Workshop | The ask rule `Edit(/package.json)` is anchored to the root, so `engine/package.json`, which decides what `npm test` and `test:db` run, gets no prompt (reasoned from the permissions docs, not tested). CI lists it | Parked: add `Edit(/**/package.json)`; #26 had enough guard changes | Fix day 2 | Open |
 | #26 P-35 | Gap | Low | Workshop | Guards; CI | Workshop | `gitleaks dir .` reads a file git ignores (dummy test, gitleaks 8.30.1, 2026-11-01), so it reads `.env`; a value it flags turns the routine scan red and, without `--redact`, prints into Claude's context | Parked: decision 4A covered #26 (`--redact`, report by path). Change the routine to scan what git tracks or leave `.env` out, and remove `Bash(gitleaks dir *)` from Will's user allow list | Fix day 2 | Open |
 | #26 P-36 | Gap | Low | Workshop | Guards; CI | Workshop | gitleaks 8.30.1 finds nothing in a Postgres URL with a password, and its config has no Postgres rule, so a real connection string committed by mistake passes the hook and the CI job | Parked: a `.gitleaks.toml` rule for a password in a Postgres URL, allowing `ci_only_*`, with its own tests. No real secret exists until M4 | Fix day 2, before M4 at the latest | Open |
@@ -217,3 +217,4 @@ PRs #10, #11, #15, #16, #20 and #21 (dependency updates) and #1 to #8 (before re
 - **November 6, 2026:** #28 (M1-6): the reviewer's R1-1 and R1-2 (High, fixed), R1-3 and R1-5 to R1-10 (fixed), R1-4 (closed), R1-11 to R1-13 and R2-1 (parked); Code's Items P-49 (fixed) and P-54 (closed by design), P-50 to P-53 and P-55 to P-60 (open); #26 R1-3, R1-5, F-1, P-40, P-43, P-47 and R2-1 closed by #28; the fix-day line names #28.
 - **November 6, 2026 (later):** #28 round 3, the cold review: C-1 (High, fixed), C-4 and C-6 (fixed), C-3 (fixed in round 1 as R1-3), C-7 merged into P-52 (trigger moved earlier), C-2, C-5, C-8 to C-13 parked; Code's Item P-61 (open).
 - **November 8, 2026:** #29 (M1-7): #23 P-22 and R1-1 closed; the reviewer's R1-1 (High, the claim fixed) and R1-2 to R1-7, the cold review's C-2, C-4, C-6, C-8 to C-10 fixed, C-5 and C-7 closed; Code's P-65, P-70 and the verifier's V-1 to V-10 settled; follow-ups F-1 (the stamps), F-2 (a move and its event together) and F-3 (Circle back) for M1-8 and M1-9; C-3, P-62 to P-64, P-66 to P-69, R1-8 and R2-1 open; #28 P-57, C-10, R1-11 and P-59 widened; #29 is 3 in the fix-day count.
+- **November 10, 2026:** before the threat model structure PR: #26 F-2's When moves from "Fix day 2, after the first architecture day" to this PR (Will, Nov 8); the fix-day line says fix day 2 is two PRs.
