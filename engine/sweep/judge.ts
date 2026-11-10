@@ -32,6 +32,15 @@ export const EXTRA_FILES: readonly string[] = [
   '.claude/skills/read-once/SKILL.md',
   '.claude/skills/refuse-unreadable/SKILL.md',
   '.claude/skills/test-proves-control/SKILL.md',
+  // The threat model's format test reads the threat model and every review
+  // record a History link names (engine/test/unit/threat-model-format.test.ts).
+  // A new link to another record needs its file here too, or the baseline
+  // fails.
+  'docs/THREAT_MODEL.md',
+  'docs/reviews/PR-13.md',
+  'docs/reviews/PR-14.md',
+  'docs/reviews/PR-26.md',
+  'docs/reviews/PR-28.md',
 ];
 
 // Which tests a mutation is checked against: the engine's, the git hooks'
