@@ -5,7 +5,7 @@
 **Topic:** the eZTrust Engine (ZTAI)  
 **Owner:** the reviewer chat (Claude); Will merges  
 **Source or copy:** source in this repo  
-**Last Updated:** October 21, 2026  
+**Last Updated:** November 10, 2026  
 **Related:** `docs/reviews/issue-registry.md`, `docs/plans/` (what was planned), `intent/` (why), `docs/THREAT_MODEL.md` (the rows each issue touches)
 
 ---
@@ -26,6 +26,7 @@
   - Settled by: a commit hash, a PR, or for a parked issue its registry row.
 - The verified passes: test counts, sweep caught of total, probes that held, live checks run.
 - A Coverage section: each source and how much of it was read.
+- When a later PR moves a threat row's live-check story out of `docs/THREAT_MODEL.md`, the record of the PR the story came from gets a last section before its change log, "Stories moved from the threat model", with one part per row (`### Row B4`). The row's History links to that part. Nothing else in the record changes.
 
 Before a merge, every row has a decision, and every parked issue is in the registry.
 
@@ -77,3 +78,4 @@ Every 4th PR is a fix day (dependency updates don't count). It works through the
 - **October 18, 2026:** first version, with the back-fill for PRs #9 to #14.
 - **October 21, 2026:** the copy-by-hash rule; grades (High, Low, Nit) and how issues are settled; the issue registry, its kinds and Code's Items section; fix days every 4th PR.
 - **October 21, 2026 (later):** `P-n` IDs for Code's Items.
+- **November 10, 2026:** section 2 names the last section a record can hold, "Stories moved from the threat model" (Workshop (#32), Item P-79).
