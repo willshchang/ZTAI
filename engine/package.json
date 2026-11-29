@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.11.0",
     "node-pg-migrate": "^9.0.0"
   }
 }
